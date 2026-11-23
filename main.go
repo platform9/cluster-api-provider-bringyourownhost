@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,6 +56,7 @@ var (
 	bootstrapAPIServerURL        string
 	customerFQDNLabel            string
 	bootstrapAPIServerHostTmpl   string
+	maxCertificateLifetimeSecs   int32 = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
 )
 
 // defaultBootstrapAPIServerHostTemplate is the apiserver host template used
@@ -81,6 +83,10 @@ type controllerOptions struct {
 	// customer FQDN. When empty, no apiserver URL is derived.
 	customerFQDNLabel string
 
+	// maxCertificateLifetimeSeconds is the longest certificate lifetime the
+	// CSR approver accepts.
+	maxCertificateLifetimeSeconds int32
+
 	// bootstrapAPIServerHostTemplate is the host of the apiserver URL derived
 	// for a BootstrapKubeconfig, with {customerFqdn} standing for the customer
 	// FQDN. It holds a host only: no scheme, no port, no path.
@@ -95,6 +101,20 @@ func validateBootstrapAPIServerHostTemplate(template string) error {
 	}
 
 	return nil
+}
+
+// parseCertificateLifetimeSeconds parses a lifetime in seconds. The approver
+// compares it with the int32 spec.expirationSeconds, so the value must fit
+// an int32 and be positive.
+func parseCertificateLifetimeSeconds(value string) (int32, error) {
+	seconds, err := strconv.ParseInt(value, 10, 32)
+	if err != nil {
+		return 0, fmt.Errorf("parse %q as an int32 number of seconds: %w", value, err)
+	}
+	if seconds < 1 {
+		return 0, fmt.Errorf("value %d must be at least 1", seconds)
+	}
+	return int32(seconds), nil
 }
 
 func init() {
@@ -122,6 +142,16 @@ func setFlags() {
 		"The key of the Namespace label that holds the customer FQDN, used to derive the apiserver URL. When empty, no URL is derived.")
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
+	flag.Func("max-certificate-lifetime-seconds",
+		"The longest certificate lifetime in seconds the CSR approver accepts, from 1 to 2147483647. Defaults to one year. Raise it together with the host agent's --certExpiryDuration.",
+		func(value string) error {
+			seconds, err := parseCertificateLifetimeSeconds(value)
+			if err != nil {
+				return err
+			}
+			maxCertificateLifetimeSecs = seconds
+			return nil
+		})
 	flag.Parse()
 }
 
@@ -189,6 +219,8 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 			ClientSet: opts.csrClientSet,
 			Client:    mgr.GetClient(),
 			APIReader: mgr.GetAPIReader(),
+
+			MaxCertificateLifetimeSeconds: opts.maxCertificateLifetimeSeconds,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
 		}
@@ -258,6 +290,7 @@ func main() {
 
 	opts := &controllerOptions{
 		heartbeatTimeout:               byohostAgentHeartbeatTimeout,
+		maxCertificateLifetimeSeconds:  maxCertificateLifetimeSecs,
 		bootstrapAPIServerURL:          bootstrapAPIServerURL,
 		customerFQDNLabel:              customerFQDNLabel,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
