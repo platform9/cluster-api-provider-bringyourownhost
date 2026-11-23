@@ -28,8 +28,9 @@ const (
 // Sources lists every copy of the RBAC the harness can load. Run each row
 // against all of them: a row that passes on one and fails on another shows
 // drift between the copies.
-func Sources() []Source {
-	return []Source{SourceKustomize, SourceHelm}
+var Sources = []Source{
+	SourceKustomize,
+	SourceHelm,
 }
 
 // ManagerNamespace is the namespace of the namespaced RBAC objects. It also
@@ -37,7 +38,12 @@ func Sources() []Source {
 const ManagerNamespace = "byoh-system"
 
 var (
-	rbacKinds    = map[string]bool{"Role": true, "ClusterRole": true, "RoleBinding": true, "ClusterRoleBinding": true}
+	rbacKinds = map[string]bool{
+		"Role":               true,
+		"ClusterRole":        true,
+		"RoleBinding":        true,
+		"ClusterRoleBinding": true,
+	}
 	docSeparator = regexp.MustCompile(`(?m)^---[ \t]*$`)
 	kindLine     = regexp.MustCompile(`(?m)^kind:[ \t]*(\S+)`)
 )
@@ -106,7 +112,9 @@ func loadHelmDocs(path string) ([][]byte, error) {
 	}
 
 	data := map[string]any{
-		"Release": map[string]any{"Namespace": ManagerNamespace},
+		"Release": map[string]any{
+			"Namespace": ManagerNamespace,
+		},
 	}
 
 	var docs [][]byte

@@ -28,6 +28,9 @@ const (
 	TenantB = "tenant-b"
 )
 
+// authenticatedGroup is the group of every authenticated identity.
+const authenticatedGroup = "system:authenticated"
+
 // Subject is the identity a SubjectAccessReview is asked about. The API server
 // adds no groups of its own to a review, so list system:authenticated when the
 // identity holds it.
@@ -37,19 +40,22 @@ type Subject struct {
 }
 
 // BootstrapSubject is the identity of a bootstrap token for the token abcdef.
-func BootstrapSubject() Subject {
-	return Subject{
-		User:   "system:bootstrap:abcdef",
-		Groups: []string{"system:bootstrappers", "system:bootstrappers:byoh", "system:authenticated"},
-	}
+var BootstrapSubject = Subject{
+	User: "system:bootstrap:abcdef",
+	Groups: []string{
+		"system:bootstrappers",
+		"system:bootstrappers:byoh",
+		authenticatedGroup,
+	},
 }
 
 // HostSubject is the identity of the certificate of host h1-abc12 in tenant-a.
-func HostSubject() Subject {
-	return Subject{
-		User:   "byoh:host:tenant-a:h1-abc12",
-		Groups: []string{"byoh:hosts", "system:authenticated"},
-	}
+var HostSubject = Subject{
+	User: "byoh:host:tenant-a:h1-abc12",
+	Groups: []string{
+		"byoh:hosts",
+		authenticatedGroup,
+	},
 }
 
 // Harness is a running API server that holds the RBAC of one source.
@@ -71,15 +77,26 @@ func Start(ctx context.Context, source Source) (*Harness, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("start envtest: %w", err), env.Stop())
 	}
-	h := &Harness{env: env}
+	h := &Harness{
+		env: env,
+	}
 
 	h.clients, err = kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("create client: %w", err), h.Stop())
 	}
 
-	for _, name := range []string{ManagerNamespace, TenantA, TenantB} {
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	namespaces := []string{
+		ManagerNamespace,
+		TenantA,
+		TenantB,
+	}
+	for _, name := range namespaces {
+		ns := &corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name,
+			},
+		}
 		_, err = h.clients.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("create namespace %q: %w", name, err), h.Stop())
