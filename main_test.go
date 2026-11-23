@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"go/build"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -259,5 +260,38 @@ func TestManagerStopsWhenSetupContextIsCanceled(t *testing.T) {
 		require.NoError(t, err)
 	case <-time.After(time.Minute):
 		t.Fatal("manager did not stop within a minute of canceling the setup context")
+	}
+}
+
+func TestParseCertificateLifetimeSeconds(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name    string
+		input   string
+		want    int32
+		wantErr bool
+	}{
+		{name: "default of one year", input: "31536000", want: 31536000},
+		{name: "minimum", input: "1", want: 1},
+		{name: "int32 maximum", input: "2147483647", want: math.MaxInt32},
+		{name: "zero", input: "0", wantErr: true},
+		{name: "negative", input: "-1", wantErr: true},
+		{name: "above int32 maximum", input: "2147483648", wantErr: true},
+		{name: "not a number", input: "one year", wantErr: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseCertificateLifetimeSeconds(tc.input)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
 	}
 }
