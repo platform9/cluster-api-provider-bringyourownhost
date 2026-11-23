@@ -42,6 +42,11 @@ type ByoAdmissionReconciler struct {
 	// API server. The cache can lag behind a claim that was just written, and
 	// the common name check must see it.
 	APIReader client.Reader
+
+	// MaxCertificateLifetimeSeconds is the longest certificate lifetime a
+	// request may ask for in spec.expirationSeconds. It must be positive: the
+	// approver denies every request when it is not.
+	MaxCertificateLifetimeSeconds int32
 }
 
 const (
@@ -266,6 +271,17 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 
 	if !slices.Equal(csr.Spec.Usages, []certv1.KeyUsage{certv1.UsageClientAuth}) {
 		return nil, "", fmt.Errorf("usages must be exactly [%s], got %v", certv1.UsageClientAuth, csr.Spec.Usages)
+	}
+
+	// A request without a lifetime gets the signer's default, which the maximum
+	// does not bound, so it is denied.
+	if csr.Spec.ExpirationSeconds == nil {
+		return nil, "", fmt.Errorf("spec.expirationSeconds must be set to at most %d seconds", r.MaxCertificateLifetimeSeconds)
+	}
+
+	if *csr.Spec.ExpirationSeconds > r.MaxCertificateLifetimeSeconds {
+		return nil, "", fmt.Errorf("requested certificate lifetime %d seconds is above the maximum of %d seconds",
+			*csr.Spec.ExpirationSeconds, r.MaxCertificateLifetimeSeconds)
 	}
 
 	if !slices.Equal(certificateRequest.Subject.Organization, []string{hostCertificateOrganization}) {
