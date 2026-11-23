@@ -188,6 +188,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		if err := (&byohcontrollers.ByoAdmissionReconciler{
 			ClientSet: opts.csrClientSet,
 			Client:    mgr.GetClient(),
+			APIReader: mgr.GetAPIReader(),
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
 		}

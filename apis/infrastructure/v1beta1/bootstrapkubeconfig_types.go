@@ -58,6 +58,22 @@ type BootstrapKubeconfigSpec struct {
 	CreatedBy string `json:"createdBy,omitempty"`
 }
 
+// CSRApprovalState says how far a certificate request got for a
+// BootstrapKubeconfig's token.
+type CSRApprovalState string
+
+const (
+	// CSRNotApproved means no request was claimed or approved for the token.
+	CSRNotApproved CSRApprovalState = "NotApproved"
+
+	// CSRClaimed means the token is reserved for the request named by
+	// ApprovedCSRName, which is not approved yet.
+	CSRClaimed CSRApprovalState = "Claimed"
+
+	// CSRApproved means the request named by ApprovedCSRName was approved.
+	CSRApproved CSRApprovalState = "Approved"
+)
+
 // BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
 type BootstrapKubeconfigStatus struct {
 	// BootstrapKubeconfigData is an optional reference to a bootstrap kubeconfig info
@@ -86,6 +102,26 @@ type BootstrapKubeconfigStatus struct {
 	// working. It is written by the controller, so a caller cannot choose it.
 	// +optional
 	TokenExpiresAt *metav1.Time `json:"tokenExpiresAt,omitempty"`
+
+	// CSRApproval is how far a certificate request got for this object's
+	// token. The controller sets NotApproved when it records the token ID.
+	// The approver sets Claimed before it approves a request and Approved
+	// after.
+	// +kubebuilder:validation:Enum=NotApproved;Claimed;Approved
+	// +optional
+	CSRApproval CSRApprovalState `json:"csrApproval,omitempty"`
+
+	// ApprovedCSRName is the name of the one certificate request the approver
+	// claimed or approved for this object's token. It is set together with
+	// CSRApproval, and the token cannot get another request approved.
+	// +optional
+	ApprovedCSRName string `json:"approvedCSRName,omitempty"`
+
+	// ApprovedCommonName is the common name of the request named by
+	// ApprovedCSRName. The approver denies a request for a common name that
+	// another object in the tenant holds.
+	// +optional
+	ApprovedCommonName string `json:"approvedCommonName,omitempty"`
 }
 
 //+kubebuilder:object:root=true

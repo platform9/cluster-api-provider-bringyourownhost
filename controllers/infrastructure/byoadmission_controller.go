@@ -37,6 +37,11 @@ type ByoAdmissionReconciler struct {
 	// Client reads the BootstrapKubeconfig that issued the token a request
 	// authenticated with. The approval is decided from that object.
 	Client client.Client
+
+	// APIReader lists the objects that may hold a common name straight from the
+	// API server. The cache can lag behind a claim that was just written, and
+	// the common name check must see it.
+	APIReader client.Reader
 }
 
 const (
@@ -65,11 +70,6 @@ const (
 
 	// issuerLookupRetryDelay is the wait before looking for the issuer again.
 	issuerLookupRetryDelay = 5 * time.Second
-
-	// bootstrapGroup is the group of the token that BootstrapKubeconfig
-	// creates. The API server copies it onto the requests of the token's
-	// holder.
-	bootstrapGroup = infrastructurev1beta1.BootstrapTokenExtraGroups
 )
 
 // issuerCountError reports that the number of BootstrapKubeconfigs holding a
@@ -82,6 +82,18 @@ type issuerCountError struct {
 // Error implements the error interface.
 func (e *issuerCountError) Error() string {
 	return fmt.Sprintf("exactly one BootstrapKubeconfig must have token id %q, found %d", e.tokenID, e.found)
+}
+
+// heldByIssuerError reports that another BootstrapKubeconfig claimed or
+// approved the common name.
+type heldByIssuerError struct {
+	commonName string
+	holder     string
+}
+
+// Error implements the error interface.
+func (e *heldByIssuerError) Error() string {
+	return fmt.Sprintf("common name %q is already held by BootstrapKubeconfig %q", e.commonName, e.holder)
 }
 
 // issuerLookupError reports that the BootstrapKubeconfigs could not be listed.
@@ -98,6 +110,24 @@ func (e *issuerLookupError) Error() string {
 
 // Unwrap returns the list error.
 func (e *issuerLookupError) Unwrap() error {
+	return e.err
+}
+
+// holderLookupError reports that the objects that may hold a common name could
+// not be listed. Like issuerLookupError it says nothing about the request, so
+// it is retried and not denied.
+type holderLookupError struct {
+	kind string
+	err  error
+}
+
+// Error implements the error interface.
+func (e *holderLookupError) Error() string {
+	return fmt.Sprintf("list %ss that may hold the common name: %v", e.kind, e.err)
+}
+
+// Unwrap returns the list error.
+func (e *holderLookupError) Unwrap() error {
 	return e.err
 }
 
@@ -119,7 +149,6 @@ func IndexBootstrapKubeconfigByTokenID(obj client.Object) []string {
 
 // Reconcile continuosuly checks for CSRs and approves them
 func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var err error
 	logger := log.FromContext(ctx)
 	logger.Info("Reconcile request received", "object", req.NamespacedName)
 
@@ -134,23 +163,25 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	// Check if the CSR is already approved or denied
-	csrApproved := checkCSRCondition(csr.Status.Conditions, certv1.CertificateApproved)
-	csrDenied := checkCSRCondition(csr.Status.Conditions, certv1.CertificateDenied)
-	if csrApproved || csrDenied {
-		if csrApproved {
-			logger.Info("CertificateSigningRequest is already approved", "CSR", csr.Name)
-		}
-		if csrDenied {
-			logger.Info("CertificateSigningRequest is already denied", "CSR", csr.Name)
-		}
+	if checkCSRCondition(csr.Status.Conditions, certv1.CertificateDenied) {
+		logger.Info("CertificateSigningRequest is already denied", "CSR", csr.Name)
 		return ctrl.Result{}, nil
 	}
+	if checkCSRCondition(csr.Status.Conditions, certv1.CertificateApproved) {
+		logger.Info("CertificateSigningRequest is already approved", "CSR", csr.Name)
+		return ctrl.Result{}, r.promoteClaim(ctx, csr)
+	}
 
-	denial := r.validateCSR(ctx, csr)
+	issuer, commonName, denial := r.validateCSR(ctx, csr)
 
 	var lookupErr *issuerLookupError
 	if errors.As(denial, &lookupErr) {
 		return reconcile.Result{}, lookupErr
+	}
+
+	var holderErr *holderLookupError
+	if errors.As(denial, &holderErr) {
+		return reconcile.Result{}, holderErr
 	}
 
 	var countErr *issuerCountError
@@ -175,6 +206,19 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, nil
 	}
 
+	// Claim the token for this CSR before approving it. The write fails on a
+	// stale resource version, so two CSRs of one token cannot both pass. When
+	// the status already names this CSR, an earlier reconcile wrote it and
+	// stopped before the approval.
+	if !holdsCSR(issuer, csr.Name) {
+		issuer.Status.ApprovedCSRName = csr.Name
+		issuer.Status.ApprovedCommonName = commonName
+		err = r.setApprovalState(ctx, issuer, infrastructurev1beta1.CSRClaimed)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+
 	// Update the CSR to the "Approved" condition
 	csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
 		Type:   certv1.CertificateApproved,
@@ -189,6 +233,12 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return reconcile.Result{}, err
 	}
 
+	// The CSR is approved, so the claim becomes an approval.
+	err = r.setApprovalState(ctx, issuer, infrastructurev1beta1.CSRApproved)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+
 	logger.Info("CSR Approved", "object", req.NamespacedName)
 
 	return ctrl.Result{}, nil
@@ -197,62 +247,208 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 // validateCSR returns why the request must be denied, or nil when it may be
 // approved. The host the request may act as comes from the BootstrapKubeconfig
 // that issued the requester's token, never from what the request asks for.
-func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.CertificateSigningRequest) error {
+// When the request may be approved it also returns that issuer and the
+// requested common name.
+func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.CertificateSigningRequest) (*infrastructurev1beta1.BootstrapKubeconfig, string, error) {
 	block, _ := pem.Decode(csr.Spec.Request)
 	if block == nil {
-		return errors.New("certificate request is not PEM encoded")
+		return nil, "", errors.New("certificate request is not PEM encoded")
 	}
 
 	certificateRequest, err := x509.ParseCertificateRequest(block.Bytes)
 	if err != nil {
-		return fmt.Errorf("parse the certificate request: %w", err)
+		return nil, "", fmt.Errorf("parse the certificate request: %w", err)
 	}
 
 	if csr.Spec.SignerName != certv1.KubeAPIServerClientSignerName {
-		return fmt.Errorf("signer must be %s, got %q", certv1.KubeAPIServerClientSignerName, csr.Spec.SignerName)
+		return nil, "", fmt.Errorf("signer must be %s, got %q", certv1.KubeAPIServerClientSignerName, csr.Spec.SignerName)
 	}
 
 	if !slices.Equal(csr.Spec.Usages, []certv1.KeyUsage{certv1.UsageClientAuth}) {
-		return fmt.Errorf("usages must be exactly [%s], got %v", certv1.UsageClientAuth, csr.Spec.Usages)
+		return nil, "", fmt.Errorf("usages must be exactly [%s], got %v", certv1.UsageClientAuth, csr.Spec.Usages)
 	}
 
 	if !slices.Equal(certificateRequest.Subject.Organization, []string{hostCertificateOrganization}) {
-		return fmt.Errorf("organization must be exactly [%s], got %v", hostCertificateOrganization, certificateRequest.Subject.Organization)
+		return nil, "", fmt.Errorf("organization must be exactly [%s], got %v", hostCertificateOrganization, certificateRequest.Subject.Organization)
 	}
 
 	requested, err := identity.Parse(certificateRequest.Subject.CommonName)
 	if err != nil {
-		return fmt.Errorf("common name is not a host identity: %w", err)
+		return nil, "", fmt.Errorf("common name is not a host identity: %w", err)
 	}
 
 	tokenID, isBootstrapUser := strings.CutPrefix(csr.Spec.Username, bootstrapUserPrefix)
 	if !isBootstrapUser || tokenID == "" {
-		return fmt.Errorf("requester %q did not authenticate with a bootstrap token", csr.Spec.Username)
+		return nil, "", fmt.Errorf("requester %q did not authenticate with a bootstrap token", csr.Spec.Username)
 	}
 
-	if !slices.Contains(csr.Spec.Groups, bootstrapGroup) {
-		return fmt.Errorf("requester groups must include %s, got %v", bootstrapGroup, csr.Spec.Groups)
+	if !slices.Contains(csr.Spec.Groups, infrastructurev1beta1.BootstrapTokenExtraGroups) {
+		return nil, "", fmt.Errorf("requester groups must include %s, got %v", infrastructurev1beta1.BootstrapTokenExtraGroups, csr.Spec.Groups)
 	}
 
 	list := &infrastructurev1beta1.BootstrapKubeconfigList{}
 	err = r.Client.List(ctx, list, client.MatchingFields{BootstrapKubeconfigTokenIDIndex: tokenID})
 	if err != nil {
-		return &issuerLookupError{tokenID: tokenID, err: err}
+		return nil, "", &issuerLookupError{tokenID: tokenID, err: err}
 	}
 
 	if len(list.Items) != 1 {
-		return &issuerCountError{tokenID: tokenID, found: len(list.Items)}
+		return nil, "", &issuerCountError{tokenID: tokenID, found: len(list.Items)}
 	}
-	issuer := list.Items[0]
+	issuer := &list.Items[0]
 
 	if requested.TenantNamespace != issuer.Namespace {
-		return fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
+		return nil, "", fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
 			tokenID, issuer.Namespace, requested.TenantNamespace)
 	}
 
 	if requested.NormalizedHostName != issuer.Spec.HostName {
-		return fmt.Errorf("token %q was issued for host %q, but the request asks for host %q",
+		return nil, "", fmt.Errorf("token %q was issued for host %q, but the request asks for host %q",
 			tokenID, issuer.Spec.HostName, requested.NormalizedHostName)
+	}
+
+	err = r.checkNotHeldForOther(ctx, issuer, csr.Name)
+	if err != nil {
+		return nil, "", err
+	}
+
+	commonName := certificateRequest.Subject.CommonName
+	err = r.checkCommonNameFree(ctx, issuer, commonName)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return issuer, commonName, nil
+}
+
+// promoteClaim records Approved on the issuer that still shows csr as Claimed.
+// An earlier reconcile approved the CSR and then failed to write the status,
+// and the approval makes the retry stop before it would write it again.
+func (r *ByoAdmissionReconciler) promoteClaim(ctx context.Context, csr *certv1.CertificateSigningRequest) error {
+	tokenID, isBootstrapUser := strings.CutPrefix(csr.Spec.Username, bootstrapUserPrefix)
+	if !isBootstrapUser || tokenID == "" {
+		return nil
+	}
+
+	list := &infrastructurev1beta1.BootstrapKubeconfigList{}
+	err := r.Client.List(ctx, list, client.MatchingFields{BootstrapKubeconfigTokenIDIndex: tokenID})
+	if err != nil {
+		return &issuerLookupError{tokenID: tokenID, err: err}
+	}
+
+	if len(list.Items) != 1 {
+		return nil
+	}
+
+	issuer := &list.Items[0]
+	if issuer.Status.CSRApproval != infrastructurev1beta1.CSRClaimed || issuer.Status.ApprovedCSRName != csr.Name {
+		return nil
+	}
+
+	return r.setApprovalState(ctx, issuer, infrastructurev1beta1.CSRApproved)
+}
+
+// isHeld reports whether state means the token is reserved for a request.
+func isHeld(state infrastructurev1beta1.CSRApprovalState) bool {
+	return state == infrastructurev1beta1.CSRClaimed || state == infrastructurev1beta1.CSRApproved
+}
+
+// holds reports whether issuer reserves its token and common name. An approved
+// state always does. A claim holds only while the CSR it names exists: a CSR
+// that was deleted before its approval would otherwise block the token and the
+// common name for good. The CSR is read from the API server, not the cache.
+func (r *ByoAdmissionReconciler) holds(ctx context.Context, issuer *infrastructurev1beta1.BootstrapKubeconfig) (bool, error) {
+	switch issuer.Status.CSRApproval {
+	case infrastructurev1beta1.CSRApproved:
+		return true, nil
+	case infrastructurev1beta1.CSRClaimed:
+		_, err := r.ClientSet.CertificatesV1().CertificateSigningRequests().Get(ctx, issuer.Status.ApprovedCSRName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, &holderLookupError{kind: "CertificateSigningRequest", err: err}
+		}
+
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+// checkNotHeldForOther returns an error when the token of issuer is reserved
+// for a request other than csrName.
+func (r *ByoAdmissionReconciler) checkNotHeldForOther(ctx context.Context, issuer *infrastructurev1beta1.BootstrapKubeconfig, csrName string) error {
+	if issuer.Status.ApprovedCSRName == csrName {
+		return nil
+	}
+
+	held, err := r.holds(ctx, issuer)
+	if err != nil {
+		return err
+	}
+	if held {
+		return fmt.Errorf("token %q already has CSR %q claimed or approved, so CSR %q is denied",
+			issuer.Status.TokenID, issuer.Status.ApprovedCSRName, csrName)
+	}
+
+	return nil
+}
+
+// setApprovalState writes state to the status of issuer. The write fails on a
+// stale resource version.
+func (r *ByoAdmissionReconciler) setApprovalState(ctx context.Context, issuer *infrastructurev1beta1.BootstrapKubeconfig, state infrastructurev1beta1.CSRApprovalState) error {
+	issuer.Status.CSRApproval = state
+	err := r.Client.Status().Update(ctx, issuer)
+	if err != nil {
+		return fmt.Errorf("record state %s for CSR %q on BootstrapKubeconfig %q: %w", state, issuer.Status.ApprovedCSRName, issuer.Name, err)
+	}
+
+	return nil
+}
+
+// holdsCSR reports whether the approver already claimed or approved the request
+// named csrName for issuer's token.
+func holdsCSR(issuer *infrastructurev1beta1.BootstrapKubeconfig, csrName string) bool {
+	return isHeld(issuer.Status.CSRApproval) && issuer.Status.ApprovedCSRName == csrName
+}
+
+// checkCommonNameFree returns an error when another object in the tenant of
+// issuer already holds commonName: a BootstrapKubeconfig that claimed or
+// approved it, or a ByoHost with that identity.
+func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, issuer *infrastructurev1beta1.BootstrapKubeconfig, commonName string) error {
+	issuers := &infrastructurev1beta1.BootstrapKubeconfigList{}
+	err := r.APIReader.List(ctx, issuers, client.InNamespace(issuer.Namespace))
+	if err != nil {
+		return &holderLookupError{kind: "BootstrapKubeconfig", err: err}
+	}
+
+	for i := range issuers.Items {
+		other := &issuers.Items[i]
+		if other.Name == issuer.Name || other.Status.ApprovedCommonName != commonName {
+			continue
+		}
+
+		held, holdErr := r.holds(ctx, other)
+		if holdErr != nil {
+			return holdErr
+		}
+		if held {
+			return &heldByIssuerError{commonName: commonName, holder: other.Name}
+		}
+	}
+
+	hosts := &infrastructurev1beta1.ByoHostList{}
+	err = r.APIReader.List(ctx, hosts, client.InNamespace(issuer.Namespace))
+	if err != nil {
+		return &holderLookupError{kind: "ByoHost", err: err}
+	}
+
+	for i := range hosts.Items {
+		host := &hosts.Items[i]
+		if host.Spec.Identity == commonName {
+			return fmt.Errorf("common name %q is already held by ByoHost %q", commonName, host.Name)
+		}
 	}
 
 	return nil
@@ -268,17 +464,27 @@ func checkCSRCondition(conditions []certv1.CertificateSigningRequestCondition, c
 	return false
 }
 
-// ByoCSRPredicate selects the CSRs the BYOH agent creates, which are named with
-// the byoh-csr- prefix.
+// ByoCSRPredicate selects CSRs named byoh-csr-* that use the
+// kubernetes.io/kube-apiserver-client signer. The manager may approve or deny
+// only that signer.
 func ByoCSRPredicate() predicate.Predicate {
 	return predicate.Funcs{
 		CreateFunc: func(e event.CreateEvent) bool {
-			return strings.HasPrefix(e.Object.GetName(), "byoh-csr-")
+			return isByoCSR(e.Object)
 		},
 		UpdateFunc: func(e event.UpdateEvent) bool {
-			return strings.HasPrefix(e.ObjectOld.GetName(), "byoh-csr-")
+			return isByoCSR(e.ObjectOld)
 		},
 	}
+}
+
+func isByoCSR(obj client.Object) bool {
+	csr, ok := obj.(*certv1.CertificateSigningRequest)
+	if !ok {
+		return false
+	}
+
+	return strings.HasPrefix(csr.Name, "byoh-csr-") && csr.Spec.SignerName == certv1.KubeAPIServerClientSignerName
 }
 
 // SetupWithManager sets up the controller with the Manager.
