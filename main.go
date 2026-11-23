@@ -8,6 +8,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"time"
@@ -55,6 +56,7 @@ var (
 	bootstrapAPIServerURL        string
 	customerFQDNLabel            string
 	bootstrapAPIServerHostTmpl   string
+	maxCertificateLifetimeSecs   int
 )
 
 // defaultBootstrapAPIServerHostTemplate is the apiserver host template used
@@ -80,6 +82,10 @@ type controllerOptions struct {
 	// customerFQDNLabel is the key of the Namespace label that holds the
 	// customer FQDN. When empty, no apiserver URL is derived.
 	customerFQDNLabel string
+
+	// maxCertificateLifetimeSeconds is the longest certificate lifetime the
+	// CSR approver accepts.
+	maxCertificateLifetimeSeconds int32
 
 	// bootstrapAPIServerHostTemplate is the host of the apiserver URL derived
 	// for a BootstrapKubeconfig, with {customerFqdn} standing for the customer
@@ -122,6 +128,9 @@ func setFlags() {
 		"The key of the Namespace label that holds the customer FQDN, used to derive the apiserver URL. When empty, no URL is derived.")
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
+	// The default is one year, the lifetime the host agent requests by default.
+	flag.IntVar(&maxCertificateLifetimeSecs, "max-certificate-lifetime-seconds", 86400*365, //nolint:mnd // one year in seconds
+		"The longest certificate lifetime in seconds the CSR approver accepts. Raise it together with the host agent's --certExpiryDuration.")
 	flag.Parse()
 }
 
@@ -189,6 +198,8 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 			ClientSet: opts.csrClientSet,
 			Client:    mgr.GetClient(),
 			APIReader: mgr.GetAPIReader(),
+
+			MaxCertificateLifetimeSeconds: opts.maxCertificateLifetimeSeconds,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
 		}
@@ -256,8 +267,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The approver compares the maximum with the int32 spec.expirationSeconds.
+	if maxCertificateLifetimeSecs < 1 || maxCertificateLifetimeSecs > math.MaxInt32 {
+		setupLog.Error(fmt.Errorf("value %d is not between 1 and %d", maxCertificateLifetimeSecs, math.MaxInt32),
+			"invalid --max-certificate-lifetime-seconds")
+		os.Exit(1)
+	}
+
 	opts := &controllerOptions{
 		heartbeatTimeout:               byohostAgentHeartbeatTimeout,
+		maxCertificateLifetimeSeconds:  int32(maxCertificateLifetimeSecs),
 		bootstrapAPIServerURL:          bootstrapAPIServerURL,
 		customerFQDNLabel:              customerFQDNLabel,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
