@@ -214,6 +214,7 @@ func (r *BootstrapKubeconfigReconciler) issueToken(ctx context.Context, bootstra
 			return "", time.Time{}, fmt.Errorf("build a patch helper for %q: %w", bootstrapKubeconfig.Name, helperErr)
 		}
 		bootstrapKubeconfig.Status.TokenID = newTokenID
+		bootstrapKubeconfig.Status.CSRApproval = infrastructurev1beta1.CSRNotApproved
 		err = helper.Patch(ctx, bootstrapKubeconfig)
 		if err != nil {
 			return "", time.Time{}, fmt.Errorf("record the token ID for %q: %w", bootstrapKubeconfig.Name, err)
