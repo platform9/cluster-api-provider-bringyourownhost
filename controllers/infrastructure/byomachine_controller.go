@@ -65,6 +65,10 @@ type ByoMachineReconciler struct {
 	Scheme       *runtime.Scheme
 	ClusterCache clustercache.ClusterCache
 	Recorder     record.EventRecorder
+
+	// APIReader reads host-scoped Roles straight from the API server. A cached
+	// client would start an informer on every Role in the cluster.
+	APIReader client.Reader
 }
 
 //+kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=byomachines,verbs=get;list;watch;create;update;patch;delete
@@ -150,10 +154,18 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 	}()
 
-	// Fetch the BYOHost which is referencing this machine, if any
-	refByoHost, err := r.FetchAttachedByoHost(ctx, byoMachine.Name, byoMachine.Namespace)
+	// Fetch the BYOHosts which are attached to this machine, if any
+	attachedHosts, err := r.FetchAttachedByoHosts(ctx, byoMachine.Name, byoMachine.Namespace)
 	if err != nil {
 		return ctrl.Result{}, err
+	}
+	deleting := !byoMachine.DeletionTimestamp.IsZero()
+	if len(attachedHosts) > 1 && !deleting {
+		return ctrl.Result{}, r.multipleAttachedError(byoMachine, attachedHosts)
+	}
+	var refByoHost *infrav1.ByoHost
+	if len(attachedHosts) > 0 {
+		refByoHost = attachedHosts[0]
 	}
 	if refByoHost != nil {
 		logger = logger.WithValues("BYOHost", refByoHost.Name)
@@ -185,18 +197,21 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Handle deleted machines
-	if !byoMachine.DeletionTimestamp.IsZero() {
-		return r.reconcileDelete(ctx, machineScope)
+	if deleting {
+		return r.reconcileDelete(ctx, machineScope, attachedHosts)
 	}
 
 	// Handle non-deleted machines
 	return r.reconcileNormal(ctx, machineScope)
 }
 
-// FetchAttachedByoHost fetches BYOHost attached to this machine
-func (r *ByoMachineReconciler) FetchAttachedByoHost(ctx context.Context, byomachineName, byomachineNamespace string) (*infrav1.ByoHost, error) {
+// FetchAttachedByoHosts returns the ByoHosts in the machine's namespace that
+// have its attached label. Attaching writes the label and the status machine
+// reference separately, so a host whose status write failed still belongs to
+// the machine.
+func (r *ByoMachineReconciler) FetchAttachedByoHosts(ctx context.Context, byomachineName, byomachineNamespace string) ([]*infrav1.ByoHost, error) {
 	logger := log.FromContext(ctx)
-	logger.Info("Fetching an attached ByoHost")
+	logger.Info("Fetching the attached ByoHosts")
 
 	selector := labels.NewSelector()
 	byohostLabels, _ := labels.NewRequirement(infrav1.AttachedByoMachineLabel, selection.Equals, []string{generateSafeLabelValue(byomachineNamespace, byomachineName)})
@@ -205,40 +220,39 @@ func (r *ByoMachineReconciler) FetchAttachedByoHost(ctx context.Context, byomach
 	err := r.List(
 		ctx,
 		hostsList,
-		&client.ListOptions{LabelSelector: selector},
+		&client.ListOptions{LabelSelector: selector, Namespace: byomachineNamespace},
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list ByoHosts attached to ByoMachine %s/%s: %w", byomachineNamespace, byomachineName, err)
 	}
-	var refByoHost *infrav1.ByoHost = nil
-	if len(hostsList.Items) > 0 {
-		refByoHost = &hostsList.Items[0]
-		logger.Info("Successfully fetched an attached Byohost", "byohost", refByoHost.Name)
-		if len(hostsList.Items) > 1 {
-			errMsg := "more than one Byohost object attached to this Byomachine object. Only take one of it, please take care of the rest manually"
-			logger.Error(errors.New(errMsg), errMsg)
-		}
+
+	attached := make([]*infrav1.ByoHost, 0, len(hostsList.Items))
+	for i := range hostsList.Items {
+		attached = append(attached, &hostsList.Items[i])
 	}
-	return refByoHost, nil
+
+	return attached, nil
 }
 
-func (r *ByoMachineReconciler) reconcileDelete(ctx context.Context, machineScope *byoMachineScope) (reconcile.Result, error) {
+func (r *ByoMachineReconciler) reconcileDelete(ctx context.Context, machineScope *byoMachineScope, attachedHosts []*infrav1.ByoHost) (reconcile.Result, error) {
 	logger := log.FromContext(ctx).WithValues("cluster", machineScope.Cluster.Name)
 	logger.Info("Deleting ByoMachine")
-	if machineScope.ByoHost != nil {
+	for _, host := range attachedHosts {
 		// Add annotation to trigger host cleanup
-		logger.Info("Releasing ByoHost", "byohost", machineScope.ByoHost.Name)
+		logger.Info("Releasing ByoHost", "byohost", host.Name)
+		machineScope.ByoHost = host
 		if err := r.markHostForCleanup(ctx, machineScope); err != nil {
 			return ctrl.Result{}, err
 		}
-		r.Recorder.Eventf(machineScope.ByoHost, corev1.EventTypeNormal, "ByoHostReleaseSucceeded", "ByoHost Released by %s", machineScope.ByoMachine.Name)
-		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeNormal, "ByoHostReleaseSucceeded", "Released ByoHost %s", machineScope.ByoHost.Name)
+		r.Recorder.Eventf(host, corev1.EventTypeNormal, "ByoHostReleaseSucceeded", "ByoHost Released by %s", machineScope.ByoMachine.Name)
+		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeNormal, "ByoHostReleaseSucceeded", "Released ByoHost %s", host.Name)
 	}
 
 	controllerutil.RemoveFinalizer(machineScope.ByoMachine, infrav1.MachineFinalizer)
 	return reconcile.Result{}, nil
 }
 
+//nolint:gocyclo // sequential early-return steps, one per condition of the machine
 func (r *ByoMachineReconciler) reconcileNormal(ctx context.Context, machineScope *byoMachineScope) (reconcile.Result, error) {
 	logger := log.FromContext(ctx).WithValues("cluster", machineScope.Cluster.Name)
 	logger.Info("Reconciling ByoMachine")
@@ -282,6 +296,13 @@ func (r *ByoMachineReconciler) reconcileNormal(ctx context.Context, machineScope
 		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.InstallationSecretNotAvailableReason, clusterv1.ConditionSeverityInfo, "")
 		r.Recorder.Eventf(machineScope.ByoHost, corev1.EventTypeNormal, "ByoHostAttachSucceeded", "Attached to ByoMachine %s", machineScope.ByoMachine.Name)
 		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeNormal, "ByoHostAttachSucceeded", "Attached ByoHost %s", machineScope.ByoHost.Name)
+	}
+
+	// The Role names the Secrets before the ByoHost spec does, so the agent never
+	// reads a name it may not get. Running on every reconcile restores a rule that
+	// someone removed.
+	if err := r.setHostSecretAccess(ctx, machineScope, machineScope.ByoHost); err != nil {
+		return ctrl.Result{}, err
 	}
 
 	if machineScope.ByoMachine.Status.HostInfo == (infrav1.HostInfo{}) {
@@ -526,6 +547,72 @@ func (r *ByoMachineReconciler) getInstallerConfigAndHelper(ctx context.Context, 
 	return installerConfig, helper, ctrl.Result{}, nil
 }
 
+// hostSecretNames returns the Secrets the agent of the host reads for this
+// machine: the bootstrap Secret of the Machine, and the installation and
+// uninstallation Secrets that the installer config reports. The names never come
+// from the ByoHost spec, which the host can write.
+func (r *ByoMachineReconciler) hostSecretNames(ctx context.Context, machineScope *byoMachineScope) ([]string, error) {
+	names := []string{*machineScope.Machine.Spec.Bootstrap.DataSecretName}
+	if machineScope.ByoMachine.Spec.InstallerRef == nil {
+		return names, nil
+	}
+
+	installerConfig, err := r.getInstallerConfig(ctx, machineScope.ByoMachine)
+	if apierrors.IsNotFound(err) {
+		return names, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get installer config of ByoMachine %q: %w", machineScope.ByoMachine.Name, err)
+	}
+
+	for _, field := range []string{"installationSecret", "uninstallationSecret"} {
+		name, found, fieldErr := unstructured.NestedString(installerConfig.Object, "status", field, "name")
+		if fieldErr != nil {
+			return nil, fmt.Errorf("read status.%s of installer config %s: %w", field, installerConfig.GetName(), fieldErr)
+		}
+		if found {
+			names = append(names, name)
+		}
+	}
+
+	return names, nil
+}
+
+// ErrMultipleByoHostsAttached is the error for a ByoMachine that more than one
+// ByoHost is attached to.
+var ErrMultipleByoHostsAttached = errors.New("more than one ByoHost is attached")
+
+// multipleAttachedError returns ErrMultipleByoHostsAttached for byoMachine. The
+// reconcile cannot pick a host and retries with backoff, so it also records a
+// warning event on the machine that names the hosts and the remedy.
+func (r *ByoMachineReconciler) multipleAttachedError(byoMachine *infrav1.ByoMachine, hosts []*infrav1.ByoHost) error {
+	names := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		names = append(names, host.Name)
+	}
+
+	r.Recorder.Eventf(byoMachine, corev1.EventTypeWarning, "MultipleByoHostsAttached",
+		"ByoHosts %s are attached to this ByoMachine. Remove the label %s from all but one",
+		strings.Join(names, ", "), infrav1.AttachedByoMachineLabel)
+
+	return fmt.Errorf("%w to ByoMachine %s/%s: %s", ErrMultipleByoHostsAttached, byoMachine.Namespace, byoMachine.Name, strings.Join(names, ", "))
+}
+
+// setHostSecretAccess lets host read the Secrets of machineScope and no other.
+func (r *ByoMachineReconciler) setHostSecretAccess(ctx context.Context, machineScope *byoMachineScope, host *infrav1.ByoHost) error {
+	names, err := r.hostSecretNames(ctx, machineScope)
+	if err != nil {
+		return fmt.Errorf("list Secrets of ByoMachine %q for ByoHost %q: %w", machineScope.ByoMachine.Name, host.Name, err)
+	}
+
+	err = setHostSecretAccess(ctx, r.APIReader, r.Client, host, names)
+	if err != nil {
+		return fmt.Errorf("set Secret access of ByoHost %q: %w", host.Name, err)
+	}
+
+	return nil
+}
+
 func (r *ByoMachineReconciler) setInstallationSecretForByoHost(ctx context.Context, machineScope *byoMachineScope) (ctrl.Result, error) {
 	installerConfig, helper, result, err := r.getInstallerConfigAndHelper(ctx, machineScope)
 	if (err != nil || result != ctrl.Result{}) {
@@ -659,6 +746,12 @@ func (r *ByoMachineReconciler) attachByoHost(ctx context.Context, machineScope *
 	err = byohostHelper.Patch(ctx, &host)
 	if err != nil {
 		logger.Error(err, "failed to patch byohost")
+		return ctrl.Result{}, err
+	}
+
+	// A failed patch must not leave a grant behind, so the grant follows it.
+	err = r.setHostSecretAccess(ctx, machineScope, &host)
+	if err != nil {
 		return ctrl.Result{}, err
 	}
 	logger.Info("Successfully attached Byohost", "byohost", host.Name)
