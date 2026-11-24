@@ -21,7 +21,7 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
-//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=byohosts,verbs=create;update;delete,versions=v1beta1,name=vbyohost.kb.io,admissionReviewVersions={v1,v1beta1}
+//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=byohosts;byohosts/status,verbs=create;update;delete,versions=v1beta1,name=vbyohost.kb.io,admissionReviewVersions={v1,v1beta1}
 
 // +k8s:deepcopy-gen=false
 // ByoHostValidator validates ByoHosts
@@ -77,13 +77,14 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	if _, ok := managerServiceAccounts[userName]; ok {
 		return admission.Allowed("")
 	}
-	if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
-		return admission.Allowed("")
-	}
 
 	// A host certificate never takes the paths below: its tail could look like
-	// an email address.
+	// an email address, and its group membership must not widen what it may do.
 	if !identity.HasPrefix(userName) {
+		if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
+			return admission.Allowed("")
+		}
+
 		// allow users with email-like usernames
 		if emailLikeUserRegex.MatchString(userName) {
 			return admission.Allowed("")
