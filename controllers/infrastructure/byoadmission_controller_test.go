@@ -50,16 +50,16 @@ const (
 
 	// admissionMaxLifetime is the cap the tests set on the approver, and the
 	// lifetime admissionCSR requests.
-	admissionMaxLifetime int32 = 3600
+	admissionMaxLifetime = 3600
 
 	// agentDefaultLifetimeSeconds is the lifetime the host agent requests by
 	// default, one year.
-	agentDefaultLifetimeSeconds int32 = 86400 * 365
+	agentDefaultLifetimeSeconds = 86400 * 365
 )
 
-// admissionIssuer returns a BootstrapKubeconfig that issued token tokenID for
+// admissionBootstrapKubeconfig returns a BootstrapKubeconfig that issued token tokenID for
 // the host admissionHostName.
-func admissionIssuer(name, namespace, tokenID string) *infrastructurev1beta1.BootstrapKubeconfig {
+func admissionBootstrapKubeconfig(name, namespace, tokenID string) *infrastructurev1beta1.BootstrapKubeconfig {
 	return &infrastructurev1beta1.BootstrapKubeconfig{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
 		Spec:       infrastructurev1beta1.BootstrapKubeconfigSpec{HostName: admissionHostName},
@@ -75,7 +75,7 @@ func admissionCSR(t *testing.T, username, cn string) *certv1.CertificateSigningR
 	csr, err := builder.CertificateSigningRequest(admissionCSRName, cn, "byoh:hosts", 2048).WithUsername(username).Build()
 	require.NoError(t, err)
 	csr.Spec.Groups = []string{"system:bootstrappers", "system:bootstrappers:byoh", "system:authenticated"}
-	csr.Spec.ExpirationSeconds = ptr.To(admissionMaxLifetime)
+	csr.Spec.ExpirationSeconds = ptr.To(int32(admissionMaxLifetime))
 
 	return csr
 }
@@ -96,10 +96,10 @@ func certificateRequestPEM(t *testing.T, cn string, orgs []string) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
 }
 
-// reconcileAdmission reconciles csr against a fake API server holding issuers,
+// reconcileAdmission reconciles csr against a fake API server holding BootstrapKubeconfigs,
 // and returns the reconcile result and error with the conditions the CSR ends
 // with. listFails makes every list of BootstrapKubeconfigs fail.
-func reconcileAdmission(t *testing.T, csr *certv1.CertificateSigningRequest, issuers []client.Object, listFails bool) (ctrl.Result, []certv1.CertificateSigningRequestCondition, error) {
+func reconcileAdmission(t *testing.T, csr *certv1.CertificateSigningRequest, bkcs []client.Object, listFails bool) (ctrl.Result, []certv1.CertificateSigningRequestCondition, error) {
 	t.Helper()
 
 	funcs := interceptor.Funcs{}
@@ -108,7 +108,7 @@ func reconcileAdmission(t *testing.T, csr *certv1.CertificateSigningRequest, iss
 			return errors.New("cache not started")
 		}
 	}
-	cl := newAdmissionClient(t, &funcs, issuers...)
+	cl := newAdmissionClient(t, &funcs, bkcs...)
 	clientSet := fake.NewSimpleClientset(csr)
 
 	return reconcileAdmissionWith(t, clientSet, cl, csr.Name)
@@ -152,7 +152,7 @@ func reconcileAdmissionWith(t *testing.T, clientSet *fake.Clientset, cl client.C
 	return result, got.Status.Conditions, err
 }
 
-func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
+func TestByoAdmissionReconciler_Reconcile_BootstrapKubeconfigLookup(t *testing.T) {
 	denied := func(message string) certv1.CertificateSigningRequestCondition {
 		return certv1.CertificateSigningRequestCondition{
 			Type:    certv1.CertificateDenied,
@@ -165,7 +165,7 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 	testCases := []struct {
 		name           string
 		csr            func(t *testing.T) *certv1.CertificateSigningRequest
-		issuers        []client.Object
+		bkcs           []client.Object
 		listFails      bool
 		wantResult     ctrl.Result
 		wantConditions []certv1.CertificateSigningRequestCondition
@@ -176,7 +176,7 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, admissionIdentity)
 			},
-			issuers:        []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs:           []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			listFails:      true,
 			wantConditions: nil,
 			wantErr:        true,
@@ -188,7 +188,7 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 				csr.CreationTimestamp = metav1.Now()
 				return csr
 			},
-			issuers:        []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
+			bkcs:           []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
 			wantResult:     ctrl.Result{RequeueAfter: 5 * time.Second},
 			wantConditions: nil,
 			wantErr:        false,
@@ -200,7 +200,7 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 				csr.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 0`),
 			},
@@ -213,9 +213,9 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 				csr.CreationTimestamp = metav1.Now()
 				return csr
 			},
-			issuers: []client.Object{
-				admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
-				admissionIssuer("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
+			bkcs: []client.Object{
+				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
 			},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 2`),
@@ -226,7 +226,7 @@ func TestByoAdmissionReconciler_Reconcile_IssuerLookup(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			result, conditions, err := reconcileAdmission(t, tc.csr(t), tc.issuers, tc.listFails)
+			result, conditions, err := reconcileAdmission(t, tc.csr(t), tc.bkcs, tc.listFails)
 
 			if tc.wantErr {
 				require.Error(t, err)
@@ -257,7 +257,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 	testCases := []struct {
 		name           string
 		csr            func(t *testing.T) *certv1.CertificateSigningRequest
-		issuers        []client.Object
+		bkcs           []client.Object
 		wantConditions []certv1.CertificateSigningRequestCondition
 		wantErr        bool
 	}{
@@ -266,7 +266,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, admissionIdentity)
 			},
-			issuers:        []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs:           []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{approved},
 			wantErr:        false,
 		},
@@ -275,7 +275,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-default-service:worker-10-a1b2c")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`token "abcdef" was issued for host "worker-1", but the request asks for host "worker-10"`),
 			},
@@ -286,7 +286,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-r1:worker-1-a1b2c")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`token "abcdef" was issued in namespace "dg-d-default-service", but the request asks for tenant "dg-d-r1"`),
 			},
@@ -297,7 +297,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, admissionIdentity)
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, "zzzzzz")},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 0`),
 			},
@@ -308,9 +308,9 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, admissionIdentity)
 			},
-			issuers: []client.Object{
-				admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
-				admissionIssuer("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
+			bkcs: []client.Object{
+				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
 			},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 2`),
@@ -322,7 +322,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, "alice", admissionIdentity)
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`requester "alice" did not authenticate with a bootstrap token`),
 			},
@@ -333,7 +333,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, "system:bootstrap:", admissionIdentity)
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, "")},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, "")},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`requester "system:bootstrap:" did not authenticate with a bootstrap token`),
 			},
@@ -346,7 +346,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.Request = certificateRequestPEM(t, admissionIdentity, []string{"system:masters"})
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`organization must be exactly [byoh:hosts], got [system:masters]`),
 			},
@@ -359,7 +359,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.Request = certificateRequestPEM(t, admissionIdentity, []string{"byoh:hosts", "system:masters"})
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`organization must be exactly [byoh:hosts], got [byoh:hosts system:masters]`),
 			},
@@ -370,7 +370,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "user@example.com")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`common name is not a host identity: identity "user@example.com" is invalid: does not start with "byoh:host:"`),
 			},
@@ -381,7 +381,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "du:user@example.com")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`common name is not a host identity: identity "du:user@example.com" is invalid: does not start with "byoh:host:"`),
 			},
@@ -392,7 +392,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "dg-d-default-service:worker-1-a1b2c")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`common name is not a host identity: identity "dg-d-default-service:worker-1-a1b2c" is invalid: does not start with "byoh:host:"`),
 			},
@@ -403,7 +403,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
 				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-default-service:worker-1-A1B2C")
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`common name is not a host identity: identity "byoh:host:dg-d-default-service:worker-1-A1B2C" is invalid: has an invalid suffix "A1B2C": want 5 characters in [a-z0-9]; has an invalid name "worker-1-A1B2C": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')`),
 			},
@@ -416,7 +416,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.SignerName = certv1.KubeletServingSignerName
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`signer must be kubernetes.io/kube-apiserver-client, got "kubernetes.io/kubelet-serving"`),
 			},
@@ -429,7 +429,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.Usages = []certv1.KeyUsage{certv1.UsageClientAuth, certv1.UsageServerAuth}
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`usages must be exactly [client auth], got [client auth server auth]`),
 			},
@@ -442,7 +442,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.Request = []byte("garbage")
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`certificate request is not PEM encoded`),
 			},
@@ -455,7 +455,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Spec.Groups = []string{"system:bootstrappers", "system:authenticated"}
 				return csr
 			},
-			issuers: []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`requester groups must include system:bootstrappers:byoh, got [system:bootstrappers system:authenticated]`),
 			},
@@ -478,7 +478,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 				csr.Status.Conditions = []certv1.CertificateSigningRequestCondition{{Type: certv1.CertificateDenied}}
 				return csr
 			},
-			issuers:        []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			bkcs:           []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{{Type: certv1.CertificateDenied}},
 			wantErr:        false,
 		},
@@ -486,7 +486,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, conditions, err := reconcileAdmission(t, tc.csr(t), tc.issuers, false)
+			_, conditions, err := reconcileAdmission(t, tc.csr(t), tc.bkcs, false)
 
 			if tc.wantErr {
 				require.Error(t, err)
@@ -515,12 +515,12 @@ func TestIndexBootstrapKubeconfigByTokenID(t *testing.T) {
 	}{
 		{
 			name: "object with a token",
-			obj:  admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+			obj:  admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
 			want: []string{admissionTokenID},
 		},
 		{
 			name: "object without a token yet",
-			obj:  admissionIssuer("worker-1-a1b2c", admissionNamespace, ""),
+			obj:  admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, ""),
 			want: nil,
 		},
 		{
@@ -584,33 +584,34 @@ func TestByoCSRPredicate(t *testing.T) {
 	}
 }
 
-// approvedIssuer returns an issuer whose status records an approved CSR.
-func approvedIssuer(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
-	issuer := admissionIssuer(name, admissionNamespace, tokenID)
-	issuer.Status.CSRApproval = infrastructurev1beta1.CSRApproved
-	issuer.Status.ApprovedCSRName = csrName
-	issuer.Status.ApprovedCommonName = commonName
+// approvedBootstrapKubeconfig returns a BootstrapKubeconfig whose status
+// records an approved CSR.
+func approvedBootstrapKubeconfig(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
+	bkc := admissionBootstrapKubeconfig(name, admissionNamespace, tokenID)
+	bkc.Status.CSRApproval = infrastructurev1beta1.CSRApproved
+	bkc.Status.ApprovedCSRName = csrName
+	bkc.Status.ApprovedCommonName = commonName
 
-	return issuer
+	return bkc
 }
 
-// claimedIssuer returns an issuer whose status records a claimed CSR that is
-// not approved yet.
-func claimedIssuer(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
-	issuer := approvedIssuer(name, tokenID, csrName, commonName)
-	issuer.Status.CSRApproval = infrastructurev1beta1.CSRClaimed
+// claimedBootstrapKubeconfig returns a BootstrapKubeconfig whose status records
+// a claimed CSR that is not approved yet.
+func claimedBootstrapKubeconfig(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
+	bkc := approvedBootstrapKubeconfig(name, tokenID, csrName, commonName)
+	bkc.Status.CSRApproval = infrastructurev1beta1.CSRClaimed
 
-	return issuer
+	return bkc
 }
 
-// csrsWithClaims returns csr and the CSR that each claimed issuer in objs
+// csrsWithClaims returns csr and the CSR that each claimed BootstrapKubeconfig in objs
 // names. A claim holds the token only while its CSR exists.
 func csrsWithClaims(csr *certv1.CertificateSigningRequest, objs []client.Object) []runtime.Object {
 	csrs := []runtime.Object{csr}
 	for _, obj := range objs {
-		issuer, ok := obj.(*infrastructurev1beta1.BootstrapKubeconfig)
-		if ok && issuer.Status.CSRApproval == infrastructurev1beta1.CSRClaimed && issuer.Status.ApprovedCSRName != csr.Name {
-			csrs = append(csrs, &certv1.CertificateSigningRequest{ObjectMeta: metav1.ObjectMeta{Name: issuer.Status.ApprovedCSRName}})
+		bkc, ok := obj.(*infrastructurev1beta1.BootstrapKubeconfig)
+		if ok && bkc.Status.CSRApproval == infrastructurev1beta1.CSRClaimed && bkc.Status.ApprovedCSRName != csr.Name {
+			csrs = append(csrs, &certv1.CertificateSigningRequest{ObjectMeta: metav1.ObjectMeta{Name: bkc.Status.ApprovedCSRName}})
 		}
 	}
 
@@ -641,7 +642,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:      admissionCSRName,
 			username:     admissionUsername,
 			commonName:   admissionIdentity,
-			objects:      []client.Object{admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
+			objects:      []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
@@ -655,7 +656,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:    otherCSRName,
 			username:   admissionUsername,
 			commonName: admissionIdentity,
-			objects:    []client.Object{approvedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
+			objects:    []client.Object{approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
 			wantDenied: true,
 			wantMessage: `token "abcdef" already has CSR "byoh-csr-worker-1" claimed or approved, ` +
 				`so CSR "byoh-csr-worker-1-second" is denied`,
@@ -671,7 +672,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:    otherCSRName,
 			username:   admissionUsername,
 			commonName: admissionIdentity,
-			objects:    []client.Object{claimedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
+			objects:    []client.Object{claimedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
 			wantDenied: true,
 			wantMessage: `token "abcdef" already has CSR "byoh-csr-worker-1" claimed or approved, ` +
 				`so CSR "byoh-csr-worker-1-second" is denied`,
@@ -687,7 +688,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:      admissionCSRName,
 			username:     admissionUsername,
 			commonName:   admissionIdentity,
-			objects:      []client.Object{claimedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
+			objects:      []client.Object{claimedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
@@ -701,7 +702,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:    otherCSRName,
 			username:   admissionUsername,
 			commonName: newSuffixCN,
-			objects:    []client.Object{approvedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
+			objects:    []client.Object{approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
 			wantDenied: true,
 			wantMessage: `token "abcdef" already has CSR "byoh-csr-worker-1" claimed or approved, ` +
 				`so CSR "byoh-csr-worker-1-second" is denied`,
@@ -717,7 +718,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			csrName:      admissionCSRName,
 			username:     admissionUsername,
 			commonName:   admissionIdentity,
-			objects:      []client.Object{approvedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
+			objects:      []client.Object{approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)},
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
@@ -733,9 +734,9 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			commonName: admissionIdentity,
 			objects: []client.Object{
 				func() client.Object {
-					issuer := approvedIssuer("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)
-					issuer.Status.CSRApproval = infrastructurev1beta1.CSRNotApproved
-					return issuer
+					bkc := approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)
+					bkc.Status.CSRApproval = infrastructurev1beta1.CSRNotApproved
+					return bkc
 				}(),
 			},
 			wantApproved: true,
@@ -752,9 +753,9 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			username:   admissionUsername,
 			commonName: admissionIdentity,
 			objects: []client.Object{
-				admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
 				func() client.Object {
-					other := approvedIssuer("worker-1-other", otherTokenID, otherCSRName, admissionIdentity)
+					other := approvedBootstrapKubeconfig("worker-1-other", otherTokenID, otherCSRName, admissionIdentity)
 					other.Namespace = "dg-d-r1"
 					return other
 				}(),
@@ -777,8 +778,8 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			username:   otherTokenUsr,
 			commonName: admissionIdentity,
 			objects: []client.Object{
-				admissionIssuer("worker-1-other", admissionNamespace, otherTokenID),
-				approvedIssuer("worker-1-a1b2c", admissionTokenID, otherCSRName, admissionIdentity),
+				admissionBootstrapKubeconfig("worker-1-other", admissionNamespace, otherTokenID),
+				approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, otherCSRName, admissionIdentity),
 			},
 			wantDenied:  true,
 			wantMessage: `common name "` + admissionIdentity + `" is already held by BootstrapKubeconfig "worker-1-a1b2c"`,
@@ -792,8 +793,8 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			username:   otherTokenUsr,
 			commonName: admissionIdentity,
 			objects: []client.Object{
-				admissionIssuer("worker-1-other", admissionNamespace, otherTokenID),
-				claimedIssuer("worker-1-a1b2c", admissionTokenID, otherCSRName, admissionIdentity),
+				admissionBootstrapKubeconfig("worker-1-other", admissionNamespace, otherTokenID),
+				claimedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, otherCSRName, admissionIdentity),
 			},
 			wantDenied:  true,
 			wantMessage: `common name "` + admissionIdentity + `" is already held by BootstrapKubeconfig "worker-1-a1b2c"`,
@@ -807,7 +808,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			username:   admissionUsername,
 			commonName: admissionIdentity,
 			objects: []client.Object{
-				admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
 				&infrastructurev1beta1.ByoHost{
 					ObjectMeta: metav1.ObjectMeta{Name: "worker-1-a1b2c", Namespace: admissionNamespace},
 					Spec:       infrastructurev1beta1.ByoHostSpec{Identity: admissionIdentity},
@@ -825,7 +826,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			username:   admissionUsername,
 			commonName: newSuffixCN,
 			objects: []client.Object{
-				admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
 				&infrastructurev1beta1.ByoHost{
 					ObjectMeta: metav1.ObjectMeta{Name: "worker-1-a1b2c", Namespace: admissionNamespace},
 					Spec:       infrastructurev1beta1.ByoHostSpec{Identity: admissionIdentity},
@@ -872,7 +873,7 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 }
 
 // TestByoAdmissionReconciler_Reconcile_ConcurrentCSRs makes a second CSR claim
-// the token between the first CSR's read of the issuer and its status write.
+// the token between the first CSR's read of the BootstrapKubeconfig and its status write.
 // The write must fail on the stale resource version, so the first CSR is not
 // approved, and its retry is denied.
 func TestByoAdmissionReconciler_Reconcile_ConcurrentCSRs(t *testing.T) {
@@ -896,7 +897,7 @@ func TestByoAdmissionReconciler_Reconcile_ConcurrentCSRs(t *testing.T) {
 			return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
 		},
 	}
-	cl := newAdmissionClient(t, &funcs, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+	cl := newAdmissionClient(t, &funcs, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 	csr := admissionCSR(t, admissionUsername, admissionIdentity)
 	clientSet := fake.NewSimpleClientset(csr)
 
@@ -927,16 +928,16 @@ func TestByoAdmissionReconciler_Reconcile_HolderListedFromAPIReader(t *testing.T
 		},
 		{
 			name:        "claimed BootstrapKubeconfig that only the API server has",
-			holder:      claimedIssuer("worker-1-other", "fedcba", "byoh-csr-other", admissionIdentity),
+			holder:      claimedBootstrapKubeconfig("worker-1-other", "fedcba", "byoh-csr-other", admissionIdentity),
 			wantMessage: `common name "` + admissionIdentity + `" is already held by BootstrapKubeconfig "worker-1-other"`,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			issuer := admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID)
-			cached := newAdmissionClient(t, &interceptor.Funcs{}, issuer)
-			apiReader := newAdmissionClient(t, &interceptor.Funcs{}, issuer, tc.holder)
+			bkc := admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)
+			cached := newAdmissionClient(t, &interceptor.Funcs{}, bkc)
+			apiReader := newAdmissionClient(t, &interceptor.Funcs{}, bkc, tc.holder)
 			csr := admissionCSR(t, admissionUsername, admissionIdentity)
 			clientSet := fake.NewSimpleClientset(csrsWithClaims(csr, []client.Object{tc.holder})...)
 			reconciler := &controllers.ByoAdmissionReconciler{
@@ -987,7 +988,7 @@ func TestByoAdmissionReconciler_Reconcile_HolderListFails(t *testing.T) {
 					return cl.List(ctx, list, opts...)
 				},
 			}
-			cl := newAdmissionClient(t, &funcs, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+			cl := newAdmissionClient(t, &funcs, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 			csr := admissionCSR(t, admissionUsername, admissionIdentity)
 
 			_, conditions, err := reconcileAdmissionWith(t, fake.NewSimpleClientset(csr), cl, csr.Name)
@@ -1009,7 +1010,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovalFailsAfterClaim(t *testing.T) 
 			return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
 		},
 	}
-	cl := newAdmissionClient(t, &funcs, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+	cl := newAdmissionClient(t, &funcs, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 	csr := admissionCSR(t, admissionUsername, admissionIdentity)
 	clientSet := fake.NewSimpleClientset(csr)
 	approvalFails := true
@@ -1025,7 +1026,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovalFailsAfterClaim(t *testing.T) 
 	require.Error(t, err)
 	assert.Empty(t, conditions)
 	assert.Equal(t, 1, statusWrites)
-	assert.Equal(t, infrastructurev1beta1.CSRClaimed, issuerApproval(t, cl))
+	assert.Equal(t, infrastructurev1beta1.CSRClaimed, bootstrapKubeconfigApproval(t, cl))
 
 	approvalFails = false
 	_, conditions, err = reconcileAdmissionWith(t, clientSet, cl, csr.Name)
@@ -1033,18 +1034,18 @@ func TestByoAdmissionReconciler_Reconcile_ApprovalFailsAfterClaim(t *testing.T) 
 	require.Len(t, conditions, 1)
 	assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
 	assert.Equal(t, 2, statusWrites)
-	assert.Equal(t, infrastructurev1beta1.CSRApproved, issuerApproval(t, cl))
+	assert.Equal(t, infrastructurev1beta1.CSRApproved, bootstrapKubeconfigApproval(t, cl))
 }
 
-// issuerApproval returns the CSRApproval of the issuer the tests create.
-func issuerApproval(t *testing.T, cl client.Client) infrastructurev1beta1.CSRApprovalState {
+// bootstrapKubeconfigApproval returns the CSRApproval of the BootstrapKubeconfig the tests create.
+func bootstrapKubeconfigApproval(t *testing.T, cl client.Client) infrastructurev1beta1.CSRApprovalState {
 	t.Helper()
 
-	issuer := &infrastructurev1beta1.BootstrapKubeconfig{}
-	err := cl.Get(t.Context(), client.ObjectKey{Namespace: admissionNamespace, Name: "worker-1-a1b2c"}, issuer)
+	bkc := &infrastructurev1beta1.BootstrapKubeconfig{}
+	err := cl.Get(t.Context(), client.ObjectKey{Namespace: admissionNamespace, Name: "worker-1-a1b2c"}, bkc)
 	require.NoError(t, err)
 
-	return issuer.Status.CSRApproval
+	return bkc.Status.CSRApproval
 }
 
 // TestByoAdmissionReconciler_Reconcile_ApprovedStatusWriteFails fails the write
@@ -1062,7 +1063,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovedStatusWriteFails(t *testing.T)
 			return cl.SubResource(subResourceName).Update(ctx, obj, opts...)
 		},
 	}
-	cl := newAdmissionClient(t, &funcs, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+	cl := newAdmissionClient(t, &funcs, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 	csr := admissionCSR(t, admissionUsername, admissionIdentity)
 	clientSet := fake.NewSimpleClientset(csr)
 
@@ -1070,19 +1071,19 @@ func TestByoAdmissionReconciler_Reconcile_ApprovedStatusWriteFails(t *testing.T)
 	require.Error(t, err)
 	require.Len(t, conditions, 1)
 	assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
-	assert.Equal(t, infrastructurev1beta1.CSRClaimed, issuerApproval(t, cl))
+	assert.Equal(t, infrastructurev1beta1.CSRClaimed, bootstrapKubeconfigApproval(t, cl))
 
 	_, conditions, err = reconcileAdmissionWith(t, clientSet, cl, csr.Name)
 	require.NoError(t, err)
 	assert.Len(t, conditions, 1)
-	assert.Equal(t, infrastructurev1beta1.CSRApproved, issuerApproval(t, cl))
+	assert.Equal(t, infrastructurev1beta1.CSRApproved, bootstrapKubeconfigApproval(t, cl))
 	assert.Equal(t, 3, statusWrites)
 }
 
 // TestByoAdmissionReconciler_Reconcile_ApprovedCSRKeepsOtherClaim reconciles an
-// approved CSR that is not the one the issuer claimed. The claim must stay.
+// approved CSR that is not the one the BootstrapKubeconfig claimed. The claim must stay.
 func TestByoAdmissionReconciler_Reconcile_ApprovedCSRKeepsOtherClaim(t *testing.T) {
-	cl := newAdmissionClient(t, &interceptor.Funcs{}, claimedIssuer("worker-1-a1b2c", admissionTokenID, "byoh-csr-worker-1-first", admissionIdentity))
+	cl := newAdmissionClient(t, &interceptor.Funcs{}, claimedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, "byoh-csr-worker-1-first", admissionIdentity))
 	csr := admissionCSR(t, admissionUsername, admissionIdentity)
 	csr.Status.Conditions = []certv1.CertificateSigningRequestCondition{{
 		Type:   certv1.CertificateApproved,
@@ -1091,7 +1092,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovedCSRKeepsOtherClaim(t *testing.
 
 	_, _, err := reconcileAdmissionWith(t, fake.NewSimpleClientset(csr), cl, csr.Name)
 	require.NoError(t, err)
-	assert.Equal(t, infrastructurev1beta1.CSRClaimed, issuerApproval(t, cl))
+	assert.Equal(t, infrastructurev1beta1.CSRClaimed, bootstrapKubeconfigApproval(t, cl))
 }
 
 // TestByoAdmissionReconciler_Reconcile_ClaimOfDeletedCSR claims the token for a
@@ -1100,7 +1101,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovedCSRKeepsOtherClaim(t *testing.
 func TestByoAdmissionReconciler_Reconcile_ClaimOfDeletedCSR(t *testing.T) {
 	const deletedCSRName = "byoh-csr-worker-1-deleted"
 
-	cl := newAdmissionClient(t, &interceptor.Funcs{}, claimedIssuer("worker-1-a1b2c", admissionTokenID, deletedCSRName, admissionIdentity))
+	cl := newAdmissionClient(t, &interceptor.Funcs{}, claimedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, deletedCSRName, admissionIdentity))
 	csr := admissionCSR(t, admissionUsername, admissionIdentity)
 
 	_, conditions, err := reconcileAdmissionWith(t, fake.NewSimpleClientset(csr), cl, csr.Name)
@@ -1132,7 +1133,7 @@ func TestByoAdmissionReconciler_Reconcile_CertificateLifetime(t *testing.T) {
 
 	testCases := []struct {
 		name           string
-		maxLifetime    int32
+		maxLifetime    int
 		expiration     *int32
 		wantConditions []certv1.CertificateSigningRequestCondition
 	}{
@@ -1178,7 +1179,7 @@ func TestByoAdmissionReconciler_Reconcile_CertificateLifetime(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request := admissionCSR(t, admissionUsername, admissionIdentity)
 			request.Spec.ExpirationSeconds = tc.expiration
-			cl := newAdmissionClient(t, &interceptor.Funcs{}, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+			cl := newAdmissionClient(t, &interceptor.Funcs{}, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 			clientSet := fake.NewSimpleClientset(request)
 			reconciler := &controllers.ByoAdmissionReconciler{
 				ClientSet:                     clientSet,
@@ -1216,7 +1217,7 @@ func TestByoAdmissionReconciler_Reconcile_AgentRequestLifetime(t *testing.T) {
 	_, err = clientSet.CertificatesV1().CertificateSigningRequests().Update(t.Context(), created, metav1.UpdateOptions{})
 	require.NoError(t, err)
 
-	cl := newAdmissionClient(t, &interceptor.Funcs{}, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+	cl := newAdmissionClient(t, &interceptor.Funcs{}, admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID))
 	reconciler := &controllers.ByoAdmissionReconciler{
 		ClientSet:                     clientSet,
 		Client:                        cl,
@@ -1228,7 +1229,215 @@ func TestByoAdmissionReconciler_Reconcile_AgentRequestLifetime(t *testing.T) {
 
 	got, err := clientSet.CertificatesV1().CertificateSigningRequests().Get(t.Context(), admissionCSRName, metav1.GetOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, ptr.To(agentDefaultLifetimeSeconds), got.Spec.ExpirationSeconds)
+	assert.Equal(t, ptr.To(int32(agentDefaultLifetimeSeconds)), got.Spec.ExpirationSeconds)
 	require.Len(t, got.Status.Conditions, 1)
 	assert.Equal(t, certv1.CertificateApproved, got.Status.Conditions[0].Type)
+}
+
+// admissionCredentialSecret returns the credential Secret of the
+// BootstrapKubeconfig named bkcName.
+func admissionCredentialSecret(bkcName string) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: bkcName + "-cred", Namespace: admissionNamespace},
+	}
+}
+
+// credentialSecretExists reports whether the credential Secret of bkcName
+// is in cl.
+func credentialSecretExists(t *testing.T, cl client.Client, bkcName string) bool {
+	t.Helper()
+
+	err := cl.Get(t.Context(), client.ObjectKeyFromObject(admissionCredentialSecret(bkcName)), &corev1.Secret{})
+	if apierrors.IsNotFound(err) {
+		return false
+	}
+	require.NoError(t, err)
+
+	return true
+}
+
+func TestByoAdmissionReconciler_Reconcile_CredentialSecret(t *testing.T) {
+	const bkcName = "worker-1-a1b2c"
+
+	approved := []certv1.CertificateSigningRequestCondition{{Type: certv1.CertificateApproved, Status: corev1.ConditionTrue}}
+	denied := []certv1.CertificateSigningRequestCondition{{Type: certv1.CertificateDenied, Status: corev1.ConditionTrue}}
+
+	testCases := []struct {
+		name           string
+		username       string
+		commonName     string
+		conditions     []certv1.CertificateSigningRequestCondition
+		bkc            *infrastructurev1beta1.BootstrapKubeconfig
+		secretPresent  bool
+		wantConditions []certv1.RequestConditionType
+		wantSecret     bool
+	}{
+		{
+			name:           "pending CSR is approved",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			bkc:            admissionBootstrapKubeconfig(bkcName, admissionNamespace, admissionTokenID),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateApproved},
+			wantSecret:     false,
+		},
+		{
+			name:           "pending CSR is denied for a common name that is not a host identity",
+			username:       admissionUsername,
+			commonName:     "worker-1",
+			bkc:            admissionBootstrapKubeconfig(bkcName, admissionNamespace, admissionTokenID),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateDenied},
+			wantSecret:     true,
+		},
+		{
+			name:           "pending CSR is denied for a token that already approved another CSR",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, "byoh-csr-other", admissionIdentity),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateDenied},
+			wantSecret:     true,
+		},
+		{
+			name:           "approved CSR whose Secret delete failed earlier",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			conditions:     approved,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, admissionCSRName, admissionIdentity),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateApproved},
+			wantSecret:     false,
+		},
+		{
+			name:           "approved CSR whose Secret is already gone",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			conditions:     approved,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, admissionCSRName, admissionIdentity),
+			secretPresent:  false,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateApproved},
+			wantSecret:     false,
+		},
+		{
+			name:           "approved CSR that is not the one the token claimed",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			conditions:     approved,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, "byoh-csr-other", admissionIdentity),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateApproved},
+			wantSecret:     true,
+		},
+		{
+			name:           "approved CSR of a requester named like the token ID but not a bootstrap user",
+			username:       admissionTokenID,
+			commonName:     admissionIdentity,
+			conditions:     approved,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, admissionCSRName, admissionIdentity),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateApproved},
+			wantSecret:     true,
+		},
+		{
+			name:           "denied CSR",
+			username:       admissionUsername,
+			commonName:     admissionIdentity,
+			conditions:     denied,
+			bkc:            approvedBootstrapKubeconfig(bkcName, admissionTokenID, admissionCSRName, admissionIdentity),
+			secretPresent:  true,
+			wantConditions: []certv1.RequestConditionType{certv1.CertificateDenied},
+			wantSecret:     true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			objs := []client.Object{tc.bkc}
+			if tc.secretPresent {
+				objs = append(objs, admissionCredentialSecret(bkcName))
+			}
+			cl := newAdmissionClient(t, &interceptor.Funcs{}, objs...)
+			csr := admissionCSR(t, tc.username, tc.commonName)
+			csr.Status.Conditions = tc.conditions
+			clientSet := fake.NewSimpleClientset(csr)
+
+			_, conditions, err := reconcileAdmissionWith(t, clientSet, cl, csr.Name)
+			require.NoError(t, err)
+
+			gotTypes := make([]certv1.RequestConditionType, 0, len(conditions))
+			for _, condition := range conditions {
+				gotTypes = append(gotTypes, condition.Type)
+			}
+			assert.Equal(t, tc.wantConditions, gotTypes)
+			assert.Equal(t, tc.wantSecret, credentialSecretExists(t, cl, bkcName))
+		})
+	}
+}
+
+// TestByoAdmissionReconciler_Reconcile_CredentialSecretApprovalFails fails the
+// approval after the token was claimed. The claim alone must not delete the
+// Secret, and the retry that approves the CSR must delete it.
+func TestByoAdmissionReconciler_Reconcile_CredentialSecretApprovalFails(t *testing.T) {
+	const bkcName = "worker-1-a1b2c"
+
+	cl := newAdmissionClient(t, &interceptor.Funcs{},
+		admissionBootstrapKubeconfig(bkcName, admissionNamespace, admissionTokenID),
+		admissionCredentialSecret(bkcName))
+	csr := admissionCSR(t, admissionUsername, admissionIdentity)
+	clientSet := fake.NewSimpleClientset(csr)
+	approvalFails := true
+	clientSet.PrependReactor("update", "certificatesigningrequests", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if approvalFails && action.GetSubresource() == "approval" {
+			return true, nil, errors.New("api server unavailable")
+		}
+
+		return false, nil, nil
+	})
+
+	_, conditions, err := reconcileAdmissionWith(t, clientSet, cl, csr.Name)
+	require.Error(t, err)
+	assert.Empty(t, conditions)
+	assert.True(t, credentialSecretExists(t, cl, bkcName), "claimed but not approved")
+
+	approvalFails = false
+	_, conditions, err = reconcileAdmissionWith(t, clientSet, cl, csr.Name)
+	require.NoError(t, err)
+	require.Len(t, conditions, 1)
+	assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
+	assert.False(t, credentialSecretExists(t, cl, bkcName))
+}
+
+// TestByoAdmissionReconciler_Reconcile_CredentialSecretDeleteFails fails the
+// delete after the approval. The approval stays, and the retry deletes.
+func TestByoAdmissionReconciler_Reconcile_CredentialSecretDeleteFails(t *testing.T) {
+	const bkcName = "worker-1-a1b2c"
+
+	deleteFails := true
+	funcs := interceptor.Funcs{
+		Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if deleteFails {
+				return errors.New("api server unavailable")
+			}
+
+			return cl.Delete(ctx, obj, opts...)
+		},
+	}
+	cl := newAdmissionClient(t, &funcs,
+		admissionBootstrapKubeconfig(bkcName, admissionNamespace, admissionTokenID),
+		admissionCredentialSecret(bkcName))
+	csr := admissionCSR(t, admissionUsername, admissionIdentity)
+	clientSet := fake.NewSimpleClientset(csr)
+
+	_, conditions, err := reconcileAdmissionWith(t, clientSet, cl, csr.Name)
+	require.Error(t, err)
+	require.Len(t, conditions, 1)
+	assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
+	assert.True(t, credentialSecretExists(t, cl, bkcName))
+
+	deleteFails = false
+	_, conditions, err = reconcileAdmissionWith(t, clientSet, cl, csr.Name)
+	require.NoError(t, err)
+	require.Len(t, conditions, 1)
+	assert.False(t, credentialSecretExists(t, cl, bkcName))
 }
