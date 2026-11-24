@@ -5,18 +5,41 @@ package rbacharness
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	authv1 "k8s.io/api/authorization/v1"
 	certv1 "k8s.io/api/certificates/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
+	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 )
 
 // harnesses holds one running API server per RBAC source.
@@ -519,5 +542,453 @@ func TestHarness_Allowed(t *testing.T) {
 				assert.Equal(t, tc.wantAllow, got)
 			})
 		}
+	}
+}
+
+const otherHost = "h2-xyz99"
+
+// tenantGroupSubject returns the identity of a certificate that holds only the
+// group of tenant-a and its own user. A real certificate also holds
+// byoh:hosts, which the cluster-wide binding still matches.
+func tenantGroupSubject(user string) Subject {
+	return Subject{
+		User:   user,
+		Groups: []string{identity.TenantGroupPrefix + TenantA, authenticatedGroup},
+	}
+}
+
+// createHostScopedRBAC creates, through the approver's own builder, the Role and
+// RoleBinding of the hosts h1-abc12 and h2-xyz99 in tenant-a. It returns once
+// the authorizer reflects both, because it reads the objects from a cache.
+func createHostScopedRBAC(t *testing.T, h *Harness, host1, host2 Subject) {
+	t.Helper()
+
+	hosts := []identity.HostIdentity{
+		{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"},
+		{TenantNamespace: TenantA, NormalizedHostName: "h2", Suffix: "xyz99"},
+	}
+	for _, host := range hosts {
+		role, binding := controllers.HostScopedRBAC(host)
+		err := h.CreateRBAC(t.Context(), role, binding)
+		require.NoError(t, err)
+	}
+
+	for subject, name := range map[*Subject]string{&host1: ownHost, &host2: otherHost} {
+		attrs := &authv1.ResourceAttributes{
+			Verb:      "get",
+			Group:     byohGroup,
+			Resource:  "byohosts",
+			Namespace: TenantA,
+			Name:      name,
+		}
+		require.Eventually(t, func() bool {
+			got, err := h.Allowed(t.Context(), *subject, attrs)
+			return err == nil && got
+		}, 10*time.Second, 100*time.Millisecond, "authorizer did not see the Role of %s", name)
+	}
+}
+
+// TestRBAC_HostScopedRole checks the access of a host whose certificate holds
+// the tenant group and its own user, against the Role and RoleBinding the
+// approver creates for each host.
+func TestRBAC_HostScopedRole(t *testing.T) {
+	host1 := tenantGroupSubject("byoh:host:tenant-a:h1-abc12")
+	host2 := tenantGroupSubject("byoh:host:tenant-a:h2-xyz99")
+
+	selector := func(name string) *authv1.FieldSelectorAttributes {
+		return &authv1.FieldSelectorAttributes{
+			Requirements: []metav1.FieldSelectorRequirement{
+				{
+					Key:      "metadata.name",
+					Operator: metav1.FieldSelectorOpIn,
+					Values:   []string{name},
+				},
+			},
+		}
+	}
+	byohost := func(verb, namespace, name string) authv1.ResourceAttributes {
+		return authv1.ResourceAttributes{
+			Verb:      verb,
+			Group:     byohGroup,
+			Resource:  "byohosts",
+			Namespace: namespace,
+			Name:      name,
+		}
+	}
+	status := func(verb, name string) authv1.ResourceAttributes {
+		attrs := byohost(verb, TenantA, name)
+		attrs.Subresource = "status"
+
+		return attrs
+	}
+	withSelector := func(attrs authv1.ResourceAttributes, name string) authv1.ResourceAttributes {
+		attrs.FieldSelector = selector(name)
+
+		return attrs
+	}
+
+	testCases := []struct {
+		name    string
+		subject Subject
+		attrs   authv1.ResourceAttributes
+		want    bool
+	}{
+		{name: "host 1 gets its ByoHost", subject: host1, attrs: byohost("get", TenantA, ownHost), want: true},
+		{name: "host 1 updates its ByoHost", subject: host1, attrs: byohost("update", TenantA, ownHost), want: true},
+		{name: "host 1 patches its ByoHost", subject: host1, attrs: byohost("patch", TenantA, ownHost), want: true},
+		{name: "host 1 deletes its ByoHost", subject: host1, attrs: byohost("delete", TenantA, ownHost), want: true},
+		{name: "host 1 gets its ByoHost status", subject: host1, attrs: status("get", ownHost), want: true},
+		{name: "host 1 patches its ByoHost status", subject: host1, attrs: status("patch", ownHost), want: true},
+		{
+			name:    "host 1 lists ByoHosts with its name selector",
+			subject: host1,
+			attrs:   withSelector(byohost("list", TenantA, ownHost), ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 watches ByoHosts with its name selector",
+			subject: host1,
+			attrs:   withSelector(byohost("watch", TenantA, ownHost), ownHost),
+			want:    true,
+		},
+		{name: "host 2 gets its ByoHost", subject: host2, attrs: byohost("get", TenantA, otherHost), want: true},
+		{name: "host 1 gets host 2's ByoHost", subject: host1, attrs: byohost("get", TenantA, otherHost), want: false},
+		{name: "host 1 patches host 2's ByoHost", subject: host1, attrs: byohost("patch", TenantA, otherHost), want: false},
+		{name: "host 1 deletes host 2's ByoHost", subject: host1, attrs: byohost("delete", TenantA, otherHost), want: false},
+		{name: "host 1 patches host 2's ByoHost status", subject: host1, attrs: status("patch", otherHost), want: false},
+		{
+			name:    "host 1 lists ByoHosts with host 2's name selector",
+			subject: host1,
+			attrs:   withSelector(byohost("list", TenantA, otherHost), otherHost),
+			want:    false,
+		},
+		{name: "host 1 lists ByoHosts without a name selector", subject: host1, attrs: byohost("list", TenantA, ""), want: false},
+		{name: "host 2 gets host 1's ByoHost", subject: host2, attrs: byohost("get", TenantA, ownHost), want: false},
+		{name: "host 1 gets its own name in tenant-b", subject: host1, attrs: byohost("get", TenantB, ownHost), want: false},
+	}
+
+	for _, source := range Sources {
+		h := harnesses[source]
+		createHostScopedRBAC(t, h, host1, host2)
+
+		for _, tc := range testCases {
+			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
+				got, err := h.Allowed(t.Context(), tc.subject, &tc.attrs)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, got)
+			})
+		}
+
+		t.Run(string(source), func(t *testing.T) {
+			checkHostInformer(t, h, host1)
+		})
+	}
+}
+
+// checkHostInformer starts the cache of the agent, scoped to the tenant
+// namespace and a ByoHost name selector, as host 1.
+func checkHostInformer(t *testing.T, h *Harness, host1 Subject) {
+	t.Helper()
+
+	scheme := runtime.NewScheme()
+	err := infrastructurev1beta1.AddToScheme(scheme)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name     string
+		selector fields.Selector
+		wantSync bool
+	}{
+		{
+			name:     "own ByoHost selector",
+			selector: fields.SelectorFromSet(fields.Set{"metadata.name": ownHost}),
+			wantSync: true,
+		},
+		{
+			name:     "other host's ByoHost selector",
+			selector: fields.SelectorFromSet(fields.Set{"metadata.name": otherHost}),
+			wantSync: false,
+		},
+		{
+			name:     "no selector",
+			selector: fields.Everything(),
+			wantSync: false,
+		},
+	}
+
+	cfg, err := h.ClientConfig(host1)
+	require.NoError(t, err)
+
+	for _, tc := range testCases {
+		t.Run("informer/"+tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			c, err := cache.New(cfg, cache.Options{
+				Scheme:            scheme,
+				DefaultNamespaces: map[string]cache.Config{TenantA: {}},
+				ByObject: map[client.Object]cache.ByObject{
+					&infrastructurev1beta1.ByoHost{}: {Field: tc.selector},
+				},
+			})
+			require.NoError(t, err)
+
+			_, err = c.GetInformer(ctx, &infrastructurev1beta1.ByoHost{})
+			require.NoError(t, err)
+
+			go func() { _ = c.Start(ctx) }()
+
+			assert.Equal(t, tc.wantSync, c.WaitForCacheSync(ctx))
+		})
+	}
+}
+
+const (
+	rbacAPIGroup = "rbac.authorization.k8s.io"
+	maxLifetime  = 3600
+)
+
+// managerIdentity finds the ServiceAccount that the shipped manager
+// ClusterRole is bound to, and returns its ClusterRole name and the identity
+// its token authenticates as.
+func managerIdentity(t *testing.T, admin kubernetes.Interface) (string, Subject) {
+	t.Helper()
+
+	roles, err := admin.RbacV1().ClusterRoles().List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+
+	roleName := ""
+	for i := range roles.Items {
+		role := &roles.Items[i]
+		managesRoles := false
+		managesByoHosts := false
+		for _, rule := range role.Rules {
+			managesRoles = managesRoles || (slices.Contains(rule.APIGroups, rbacAPIGroup) && slices.Contains(rule.Resources, "roles"))
+			managesByoHosts = managesByoHosts || slices.Contains(rule.Resources, "byohosts")
+		}
+		if managesRoles && managesByoHosts {
+			roleName = role.Name
+		}
+	}
+	require.NotEmpty(t, roleName, "no shipped ClusterRole grants roles and byohosts")
+
+	bindings, err := admin.RbacV1().ClusterRoleBindings().List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+
+	for i := range bindings.Items {
+		binding := &bindings.Items[i]
+		if binding.RoleRef.Name != roleName {
+			continue
+		}
+		for _, subject := range binding.Subjects {
+			if subject.Kind == rbacv1.ServiceAccountKind {
+				return roleName, Subject{
+					User:   fmt.Sprintf("system:serviceaccount:%s:%s", subject.Namespace, subject.Name),
+					Groups: []string{"system:serviceaccounts", "system:serviceaccounts:" + subject.Namespace, authenticatedGroup},
+				}
+			}
+		}
+	}
+	require.FailNow(t, "no ServiceAccount is bound to the manager ClusterRole")
+
+	return "", Subject{}
+}
+
+// certificateRequestPEM returns a PEM certificate request for commonName with
+// the organizations of a host in tenant.
+func certificateRequestPEM(t *testing.T, commonName, tenant string) []byte {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: commonName, Organization: identity.Organization(tenant)},
+	}, key)
+	require.NoError(t, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+}
+
+// hostOnboarding is one host that asks for a certificate.
+type hostOnboarding struct {
+	host    identity.HostIdentity
+	tokenID string
+	csrName string
+}
+
+// startOnboarding creates the BootstrapKubeconfig that issued the token of
+// onboarding, and, as that token, the CSR of the host.
+func startOnboarding(t *testing.T, h *Harness, adminClient client.Client, onboarding *hostOnboarding) {
+	t.Helper()
+
+	bkc := &infrastructurev1beta1.BootstrapKubeconfig{
+		ObjectMeta: metav1.ObjectMeta{Name: onboarding.host.ByoHostName(), Namespace: onboarding.host.TenantNamespace},
+		Spec:       infrastructurev1beta1.BootstrapKubeconfigSpec{HostName: onboarding.host.NormalizedHostName},
+	}
+	err := adminClient.Create(t.Context(), bkc)
+	require.NoError(t, err)
+
+	bkc.Status.TokenID = onboarding.tokenID
+	err = adminClient.Status().Update(t.Context(), bkc)
+	require.NoError(t, err)
+
+	bootstrap := BootstrapSubject
+	bootstrap.User = "system:bootstrap:" + onboarding.tokenID
+	cfg, err := h.ClientConfig(bootstrap)
+	require.NoError(t, err)
+	bootstrapKube, err := kubernetes.NewForConfig(cfg)
+	require.NoError(t, err)
+
+	csr := &certv1.CertificateSigningRequest{
+		ObjectMeta: metav1.ObjectMeta{Name: onboarding.csrName},
+		Spec: certv1.CertificateSigningRequestSpec{
+			Request:           certificateRequestPEM(t, onboarding.host.String(), onboarding.host.TenantNamespace),
+			SignerName:        certv1.KubeAPIServerClientSignerName,
+			Usages:            []certv1.KeyUsage{certv1.UsageClientAuth},
+			ExpirationSeconds: ptr.To(int32(maxLifetime)),
+		},
+	}
+	_, err = bootstrapKube.CertificatesV1().CertificateSigningRequests().Create(t.Context(), csr, metav1.CreateOptions{})
+	require.NoError(t, err)
+}
+
+// reconcileAsManager runs the approver for the CSR named csrName with every
+// client authenticated as the manager ServiceAccount.
+func reconcileAsManager(ctx context.Context, h *Harness, scheme *runtime.Scheme, manager Subject, csrName string) error {
+	cfg, err := h.ClientConfig(manager)
+	if err != nil {
+		return err
+	}
+
+	direct, err := client.NewWithWatch(cfg, client.Options{Scheme: scheme})
+	if err != nil {
+		return err
+	}
+
+	// The manager reads BootstrapKubeconfigs by token id through a cache index.
+	// A direct client has no index, so the list is filtered here instead.
+	managerClient := interceptor.NewClient(direct, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			bkcs, ok := list.(*infrastructurev1beta1.BootstrapKubeconfigList)
+			listOpts := &client.ListOptions{}
+			listOpts.ApplyOptions(opts)
+			if !ok || listOpts.FieldSelector == nil {
+				return c.List(ctx, list, opts...)
+			}
+
+			listErr := c.List(ctx, bkcs, client.InNamespace(listOpts.Namespace))
+			if listErr != nil {
+				return listErr
+			}
+			tokenID := listOpts.FieldSelector.Requirements()[0].Value
+			bkcs.Items = slices.DeleteFunc(bkcs.Items, func(bkc infrastructurev1beta1.BootstrapKubeconfig) bool {
+				return bkc.Status.TokenID != tokenID
+			})
+
+			return nil
+		},
+	})
+
+	managerKube, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+
+	reconciler := &controllers.ByoAdmissionReconciler{
+		ClientSet:                     managerKube,
+		Client:                        managerClient,
+		APIReader:                     managerClient,
+		MaxCertificateLifetimeSeconds: maxLifetime,
+	}
+	_, err = reconciler.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: csrName}})
+
+	return err
+}
+
+// TestRBAC_ManagerCreatesHostRBAC runs the approver as the manager
+// ServiceAccount against the shipped manager RBAC. A fake client or an admin
+// client cannot show whether the API server lets the manager create the host
+// Role, because it checks that the manager holds every right the Role grants.
+func TestRBAC_ManagerCreatesHostRBAC(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, infrastructurev1beta1.AddToScheme(scheme))
+
+	for _, source := range Sources {
+		t.Run(string(source), func(t *testing.T) {
+			h, err := Start(t.Context(), source)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, h.Stop()) })
+
+			admin, err := kubernetes.NewForConfig(h.AdminConfig())
+			require.NoError(t, err)
+			adminClient, err := client.New(h.AdminConfig(), client.Options{Scheme: scheme})
+			require.NoError(t, err)
+
+			clusterRoleName, manager := managerIdentity(t, admin)
+			createRoles := &authv1.ResourceAttributes{Verb: "create", Group: rbacAPIGroup, Resource: "roles", Namespace: TenantA}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), manager, createRoles)
+				return reviewErr == nil && got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			host1 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"}
+			startOnboarding(t, h, adminClient, &hostOnboarding{host: host1, tokenID: "abcdef", csrName: "byoh-csr-h1"})
+
+			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h1")
+			require.NoError(t, err)
+
+			csr, err := admin.CertificatesV1().CertificateSigningRequests().Get(t.Context(), "byoh-csr-h1", metav1.GetOptions{})
+			require.NoError(t, err)
+			require.Len(t, csr.Status.Conditions, 1)
+			assert.Equal(t, certv1.CertificateApproved, csr.Status.Conditions[0].Type)
+
+			_, err = admin.RbacV1().Roles(TenantA).Get(t.Context(), "byoh-host-h1-abc12", metav1.GetOptions{})
+			require.NoError(t, err)
+			_, err = admin.RbacV1().RoleBindings(TenantA).Get(t.Context(), "byoh-host-h1-abc12", metav1.GetOptions{})
+			require.NoError(t, err)
+
+			subject := tenantGroupSubject(host1.String())
+			ownGet := &authv1.ResourceAttributes{Verb: "get", Group: byohGroup, Resource: "byohosts", Namespace: TenantA, Name: ownHost}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), subject, ownGet)
+				return reviewErr == nil && got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			otherGet := &authv1.ResourceAttributes{Verb: "get", Group: byohGroup, Resource: "byohosts", Namespace: TenantA, Name: otherHost}
+			got, err := h.Allowed(t.Context(), subject, otherGet)
+			require.NoError(t, err)
+			assert.False(t, got)
+
+			// Take delete on ByoHosts away from the manager. The Role grants it,
+			// so the API server must now refuse the Role as an escalation.
+			clusterRole, err := admin.RbacV1().ClusterRoles().Get(t.Context(), clusterRoleName, metav1.GetOptions{})
+			require.NoError(t, err)
+			for i := range clusterRole.Rules {
+				if slices.Contains(clusterRole.Rules[i].Resources, "byohosts") {
+					clusterRole.Rules[i].Verbs = slices.DeleteFunc(clusterRole.Rules[i].Verbs, func(verb string) bool { return verb == "delete" })
+				}
+			}
+			_, err = admin.RbacV1().ClusterRoles().Update(t.Context(), clusterRole, metav1.UpdateOptions{})
+			require.NoError(t, err)
+
+			deleteByoHost := &authv1.ResourceAttributes{Verb: "delete", Group: byohGroup, Resource: "byohosts", Namespace: TenantA}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), manager, deleteByoHost)
+				return reviewErr == nil && !got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			host3 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h3", Suffix: "qrs45"}
+			startOnboarding(t, h, adminClient, &hostOnboarding{host: host3, tokenID: "ghijkl", csrName: "byoh-csr-h3"})
+
+			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h3")
+			require.Error(t, err)
+			assert.True(t, apierrors.IsForbidden(err), "want a forbidden error, got %v", err)
+
+			csr, err = admin.CertificatesV1().CertificateSigningRequests().Get(t.Context(), "byoh-csr-h3", metav1.GetOptions{})
+			require.NoError(t, err)
+			assert.Empty(t, csr.Status.Conditions)
+		})
 	}
 }
