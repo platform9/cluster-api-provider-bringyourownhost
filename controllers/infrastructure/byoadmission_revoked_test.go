@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
 const (
@@ -94,7 +95,7 @@ func revokedTenantCSR(t *testing.T) *certv1.CertificateSigningRequest {
 	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
 		Subject: pkix.Name{
 			CommonName:   revokedIdentity,
-			Organization: []string{"byoh:hosts"},
+			Organization: identity.Organization(revokedTenant),
 		},
 	}, key)
 	require.NoError(t, err)
