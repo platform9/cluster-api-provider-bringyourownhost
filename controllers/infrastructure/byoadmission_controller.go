@@ -16,11 +16,13 @@ import (
 
 	certv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clientset "k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -38,9 +40,9 @@ type ByoAdmissionReconciler struct {
 	// authenticated with. The approval is decided from that object.
 	Client client.Client
 
-	// APIReader lists the objects that may hold a common name straight from the
-	// API server. The cache can lag behind a claim that was just written, and
-	// the common name check must see it.
+	// APIReader reads the holders of a common name and the host Role and
+	// RoleBinding without the cache, because the checks must see a write made a
+	// moment ago.
 	APIReader client.Reader
 
 	// MaxCertificateLifetimeSeconds is the longest certificate lifetime a
@@ -126,6 +128,7 @@ func IndexBootstrapKubeconfigByTokenID(obj client.Object) []string {
 //+kubebuilder:rbac:groups=certificates.k8s.io,resources=certificatesigningrequests,verbs=create;get;list;watch
 //+kubebuilder:rbac:groups=certificates.k8s.io,resources=certificatesigningrequests/approval,verbs=update
 //+kubebuilder:rbac:groups=certificates.k8s.io,resources=signers,resourceNames=kubernetes.io/kube-apiserver-client,verbs=approve
+//+kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=create;delete;get;update
 
 // Reconcile continuosuly checks for CSRs and approves them
 func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -270,6 +273,13 @@ func (r *ByoAdmissionReconciler) reviewCSR(ctx context.Context, csr *certv1.Cert
 		}
 	}
 
+	// No approval means no certificate, so a host never holds a certificate
+	// without its Role. A failure here leaves the CSR pending for the retry.
+	err = r.ensureHostRBAC(ctx, bkc, commonName)
+	if err != nil {
+		return false, reconcile.Result{}, err
+	}
+
 	return true, ctrl.Result{}, nil
 }
 
@@ -293,6 +303,100 @@ func (r *ByoAdmissionReconciler) denyCSR(ctx context.Context, csr *certv1.Certif
 	_, err := r.ClientSet.CertificatesV1().CertificateSigningRequests().UpdateApproval(ctx, csr.Name, csr, metav1.UpdateOptions{})
 
 	return err
+}
+
+// hostRBACName returns the name of the Role and RoleBinding of the host.
+func hostRBACName(host identity.HostIdentity) string {
+	return "byoh-host-" + host.ByoHostName()
+}
+
+// HostScopedRBAC returns the Role and RoleBinding that let the certificate
+// user of host act on its own ByoHost and no other. The RoleBinding names the
+// user, not the tenant group, because every host of the tenant is in that
+// group.
+func HostScopedRBAC(host identity.HostIdentity) (*rbacv1.Role, *rbacv1.RoleBinding) {
+	name := hostRBACName(host)
+	byoHostName := host.ByoHostName()
+	group := infrastructurev1beta1.GroupVersion.Group
+
+	role := &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: host.TenantNamespace,
+			Labels:    map[string]string{identity.TenantLabel: host.TenantNamespace},
+		},
+		Rules: []rbacv1.PolicyRule{
+			{
+				APIGroups:     []string{group},
+				Resources:     []string{"byohosts"},
+				ResourceNames: []string{byoHostName},
+				Verbs:         []string{"get", "list", "watch", "update", "patch", "delete"},
+			},
+			{
+				APIGroups:     []string{group},
+				Resources:     []string{"byohosts/status"},
+				ResourceNames: []string{byoHostName},
+				Verbs:         []string{"get", "patch", "update"},
+			},
+		},
+	}
+
+	binding := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: host.TenantNamespace,
+			Labels:    map[string]string{identity.TenantLabel: host.TenantNamespace},
+		},
+		Subjects: []rbacv1.Subject{
+			{
+				Kind:     rbacv1.UserKind,
+				APIGroup: rbacv1.GroupName,
+				Name:     host.String(),
+			},
+		},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "Role",
+			Name:     name,
+		},
+	}
+
+	return role, binding
+}
+
+// ensureHostRBAC creates the Role and RoleBinding of the host named by
+// commonName in the tenant of bkc, each owned by the BootstrapKubeconfig bkc. An
+// object that exists is left as it is, so rules that others added to the Role are kept.
+func (r *ByoAdmissionReconciler) ensureHostRBAC(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig, commonName string) error {
+	host, err := identity.Parse(commonName)
+	if err != nil {
+		return fmt.Errorf("parse approved common name: %w", err)
+	}
+
+	role, binding := HostScopedRBAC(host)
+
+	for _, obj := range []client.Object{role, binding} {
+		err = controllerutil.SetOwnerReference(bkc, obj, r.Client.Scheme())
+		if err != nil {
+			return fmt.Errorf("set BootstrapKubeconfig %q as owner of %T %q: %w", bkc.Name, obj, obj.GetName(), err)
+		}
+
+		existing := obj.DeepCopyObject().(client.Object)
+		err = r.APIReader.Get(ctx, client.ObjectKeyFromObject(obj), existing)
+		if err == nil {
+			continue
+		}
+		if !apierrors.IsNotFound(err) {
+			return fmt.Errorf("get %T %q: %w", obj, obj.GetName(), err)
+		}
+
+		err = r.Client.Create(ctx, obj)
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("create %T %q: %w", obj, obj.GetName(), err)
+		}
+	}
+
+	return nil
 }
 
 // validateCSR returns an error when csr must not be approved, and the requested
