@@ -707,6 +707,7 @@ func TestBootstrapHost(t *testing.T) {
 		request, err := x509.ParseCertificateRequest(block.Bytes)
 		require.NoError(t, err)
 		assert.Equal(t, hostIdentity, request.Subject.CommonName)
+		assert.Equal(t, []string{"byoh:hosts", "byoh:hosts:default"}, request.Subject.Organization)
 		assert.FileExists(t, rehomePath, "must stay until the certificate is issued")
 
 		csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
