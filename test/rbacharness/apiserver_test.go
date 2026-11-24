@@ -482,8 +482,16 @@ func createHostScopedRBAC(t *testing.T, h *Harness, host1, host2 Subject) {
 	t.Helper()
 
 	hosts := []identity.HostIdentity{
-		{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"},
-		{TenantNamespace: TenantA, NormalizedHostName: "h2", Suffix: "xyz99"},
+		{
+			TenantNamespace:    TenantA,
+			NormalizedHostName: "h1",
+			Suffix:             "abc12",
+		},
+		{
+			TenantNamespace:    TenantA,
+			NormalizedHostName: "h2",
+			Suffix:             "xyz99",
+		},
 	}
 	for _, host := range hosts {
 		role, binding := controllers.HostScopedRBAC(host)
@@ -499,10 +507,7 @@ func createHostScopedRBAC(t *testing.T, h *Harness, host1, host2 Subject) {
 			Namespace: TenantA,
 			Name:      name,
 		}
-		require.Eventually(t, func() bool {
-			got, err := h.Allowed(t.Context(), *subject, attrs)
-			return err == nil && got
-		}, 10*time.Second, 100*time.Millisecond, "authorizer did not see the Role of %s", name)
+		requireAllowedEventually(t, h, *subject, attrs, true, "authorizer did not see the Role of %s", name)
 	}
 }
 
@@ -551,12 +556,42 @@ func TestRBAC_HostScopedRole(t *testing.T) {
 		attrs   authv1.ResourceAttributes
 		want    bool
 	}{
-		{name: "host 1 gets its ByoHost", subject: host1, attrs: byohost("get", TenantA, ownHost), want: true},
-		{name: "host 1 updates its ByoHost", subject: host1, attrs: byohost("update", TenantA, ownHost), want: true},
-		{name: "host 1 patches its ByoHost", subject: host1, attrs: byohost("patch", TenantA, ownHost), want: true},
-		{name: "host 1 deletes its ByoHost", subject: host1, attrs: byohost("delete", TenantA, ownHost), want: true},
-		{name: "host 1 gets its ByoHost status", subject: host1, attrs: status("get", ownHost), want: true},
-		{name: "host 1 patches its ByoHost status", subject: host1, attrs: status("patch", ownHost), want: true},
+		{
+			name:    "host 1 gets its ByoHost",
+			subject: host1,
+			attrs:   byohost("get", TenantA, ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 updates its ByoHost",
+			subject: host1,
+			attrs:   byohost("update", TenantA, ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 patches its ByoHost",
+			subject: host1,
+			attrs:   byohost("patch", TenantA, ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 deletes its ByoHost",
+			subject: host1,
+			attrs:   byohost("delete", TenantA, ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 gets its ByoHost status",
+			subject: host1,
+			attrs:   status("get", ownHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 patches its ByoHost status",
+			subject: host1,
+			attrs:   status("patch", ownHost),
+			want:    true,
+		},
 		{
 			name:    "host 1 lists ByoHosts with its name selector",
 			subject: host1,
@@ -569,20 +604,60 @@ func TestRBAC_HostScopedRole(t *testing.T) {
 			attrs:   withSelector(byohost("watch", TenantA, ownHost), ownHost),
 			want:    true,
 		},
-		{name: "host 2 gets its ByoHost", subject: host2, attrs: byohost("get", TenantA, otherHost), want: true},
-		{name: "host 1 gets host 2's ByoHost", subject: host1, attrs: byohost("get", TenantA, otherHost), want: false},
-		{name: "host 1 patches host 2's ByoHost", subject: host1, attrs: byohost("patch", TenantA, otherHost), want: false},
-		{name: "host 1 deletes host 2's ByoHost", subject: host1, attrs: byohost("delete", TenantA, otherHost), want: false},
-		{name: "host 1 patches host 2's ByoHost status", subject: host1, attrs: status("patch", otherHost), want: false},
+		{
+			name:    "host 2 gets its ByoHost",
+			subject: host2,
+			attrs:   byohost("get", TenantA, otherHost),
+			want:    true,
+		},
+		{
+			name:    "host 1 gets host 2's ByoHost",
+			subject: host1,
+			attrs:   byohost("get", TenantA, otherHost),
+			want:    false,
+		},
+		{
+			name:    "host 1 patches host 2's ByoHost",
+			subject: host1,
+			attrs:   byohost("patch", TenantA, otherHost),
+			want:    false,
+		},
+		{
+			name:    "host 1 deletes host 2's ByoHost",
+			subject: host1,
+			attrs:   byohost("delete", TenantA, otherHost),
+			want:    false,
+		},
+		{
+			name:    "host 1 patches host 2's ByoHost status",
+			subject: host1,
+			attrs:   status("patch", otherHost),
+			want:    false,
+		},
 		{
 			name:    "host 1 lists ByoHosts with host 2's name selector",
 			subject: host1,
 			attrs:   withSelector(byohost("list", TenantA, otherHost), otherHost),
 			want:    false,
 		},
-		{name: "host 1 lists ByoHosts without a name selector", subject: host1, attrs: byohost("list", TenantA, ""), want: false},
-		{name: "host 2 gets host 1's ByoHost", subject: host2, attrs: byohost("get", TenantA, ownHost), want: false},
-		{name: "host 1 gets its own name in tenant-b", subject: host1, attrs: byohost("get", TenantB, ownHost), want: false},
+		{
+			name:    "host 1 lists ByoHosts without a name selector",
+			subject: host1,
+			attrs:   byohost("list", TenantA, ""),
+			want:    false,
+		},
+		{
+			name:    "host 2 gets host 1's ByoHost",
+			subject: host2,
+			attrs:   byohost("get", TenantA, ownHost),
+			want:    false,
+		},
+		{
+			name:    "host 1 gets its own name in tenant-b",
+			subject: host1,
+			attrs:   byohost("get", TenantB, ownHost),
+			want:    false,
+		},
 	}
 
 	for _, source := range Sources {
@@ -909,4 +984,346 @@ func TestRBAC_ManagerCreatesHostRBAC(t *testing.T) {
 			assert.Empty(t, csr.Status.Conditions)
 		})
 	}
+}
+
+// TestRBAC_ManagerGrantsHostSecrets updates the host Role as the manager
+// ServiceAccount against the shipped manager RBAC. The API server accepts the
+// Secret rule only while the manager itself holds get on Secrets.
+func TestRBAC_ManagerGrantsHostSecrets(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, clientgoscheme.AddToScheme(scheme))
+	require.NoError(t, infrastructurev1beta1.AddToScheme(scheme))
+
+	for _, source := range Sources {
+		t.Run(string(source), func(t *testing.T) {
+			h, err := Start(t.Context(), source)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, h.Stop()) })
+
+			admin, err := kubernetes.NewForConfig(h.AdminConfig())
+			require.NoError(t, err)
+			adminClient, err := client.New(h.AdminConfig(), client.Options{Scheme: scheme})
+			require.NoError(t, err)
+
+			clusterRoleName, manager := managerIdentity(t, admin)
+			updateRoles := &authv1.ResourceAttributes{Verb: "update", Group: rbacAPIGroup, Resource: "roles", Namespace: TenantA}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), manager, updateRoles)
+				return reviewErr == nil && got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			host1 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"}
+			startOnboarding(t, h, adminClient, &hostOnboarding{host: host1, tokenID: "abcdef", csrName: "byoh-csr-h1"})
+			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h1")
+			require.NoError(t, err)
+
+			managerCfg, err := h.ClientConfig(manager)
+			require.NoError(t, err)
+			managerKube, err := kubernetes.NewForConfig(managerCfg)
+			require.NoError(t, err)
+
+			setSecrets := func(names []string) error {
+				role, getErr := managerKube.RbacV1().Roles(TenantA).Get(t.Context(), "byoh-host-h1-abc12", metav1.GetOptions{})
+				require.NoError(t, getErr)
+				role.Rules = controllers.HostSecretRules(role.Rules, names)
+				_, updateErr := managerKube.RbacV1().Roles(TenantA).Update(t.Context(), role, metav1.UpdateOptions{})
+
+				return updateErr
+			}
+
+			err = setSecrets([]string{"m1-bootstrap", "byoh-install-m1", "byoh-uninstall-m1"})
+			require.NoError(t, err)
+
+			subject := tenantGroupSubject(host1.String())
+			getBootstrap := &authv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: TenantA, Name: "m1-bootstrap"}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), subject, getBootstrap)
+				return reviewErr == nil && got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			// Take get on Secrets away from the manager. The rule grants it, so
+			// the API server must now refuse the new names as an escalation.
+			clusterRole, err := admin.RbacV1().ClusterRoles().Get(t.Context(), clusterRoleName, metav1.GetOptions{})
+			require.NoError(t, err)
+			for i := range clusterRole.Rules {
+				if slices.Contains(clusterRole.Rules[i].Resources, "secrets") {
+					clusterRole.Rules[i].Verbs = slices.DeleteFunc(clusterRole.Rules[i].Verbs, func(verb string) bool { return verb == "get" })
+				}
+			}
+			_, err = admin.RbacV1().ClusterRoles().Update(t.Context(), clusterRole, metav1.UpdateOptions{})
+			require.NoError(t, err)
+
+			getSecrets := &authv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: TenantA}
+			require.Eventually(t, func() bool {
+				got, reviewErr := h.Allowed(t.Context(), manager, getSecrets)
+				return reviewErr == nil && !got
+			}, 10*time.Second, 100*time.Millisecond)
+
+			err = setSecrets([]string{"m2-bootstrap"})
+			require.Error(t, err)
+			assert.True(t, apierrors.IsForbidden(err), "want a forbidden error, got %v", err)
+		})
+	}
+}
+
+// setHostSecretNames sets the Secret rule of the host-scoped Role of h1-abc12 to
+// names, through the builder the manager uses, and creates the Role first when
+// no other test has. It returns once the authorizer reflects the change: the
+// host may get sentinel exactly when wantSentinel says so.
+func setHostSecretNames(t *testing.T, h *Harness, host1 Subject, names []string, sentinel string, wantSentinel bool) {
+	t.Helper()
+
+	admin, err := kubernetes.NewForConfig(h.AdminConfig())
+	require.NoError(t, err)
+
+	roles := admin.RbacV1().Roles(TenantA)
+	role, err := roles.Get(t.Context(), "byoh-host-"+ownHost, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		hostIdentity := identity.HostIdentity{
+			TenantNamespace:    TenantA,
+			NormalizedHostName: "h1",
+			Suffix:             "abc12",
+		}
+		newRole, binding := controllers.HostScopedRBAC(hostIdentity)
+		require.NoError(t, h.CreateRBAC(t.Context(), newRole, binding))
+		role, err = roles.Get(t.Context(), newRole.Name, metav1.GetOptions{})
+	}
+	require.NoError(t, err)
+
+	role.Rules = controllers.HostSecretRules(role.Rules, names)
+	_, err = roles.Update(t.Context(), role, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	attrs := &authv1.ResourceAttributes{
+		Verb:      "get",
+		Resource:  "secrets",
+		Namespace: TenantA,
+		Name:      sentinel,
+	}
+	requireAllowedEventually(t, h, host1, attrs, wantSentinel, "authorizer did not reflect the Secret rule")
+}
+
+// TestRBAC_HostSecrets checks the Secrets a host may read once the manager sets
+// the Secret rule of its Role to the Secrets of its binding.
+func TestRBAC_HostSecrets(t *testing.T) {
+	host1 := tenantGroupSubject("byoh:host:tenant-a:h1-abc12")
+	secret := func(verb, namespace, name string) authv1.ResourceAttributes {
+		return authv1.ResourceAttributes{
+			Verb:      verb,
+			Resource:  "secrets",
+			Namespace: namespace,
+			Name:      name,
+		}
+	}
+	ownByoHost := authv1.ResourceAttributes{
+		Verb:      "get",
+		Group:     byohGroup,
+		Resource:  "byohosts",
+		Namespace: TenantA,
+		Name:      ownHost,
+	}
+
+	type row struct {
+		name  string
+		attrs authv1.ResourceAttributes
+		want  bool
+	}
+	bound := []row{
+		{
+			name:  "gets the bootstrap Secret",
+			attrs: secret("get", TenantA, "m1-bootstrap"),
+			want:  true,
+		},
+		{
+			name:  "gets the installation Secret",
+			attrs: secret("get", TenantA, "byoh-install-m1"),
+			want:  true,
+		},
+		{
+			name:  "gets the uninstallation Secret",
+			attrs: secret("get", TenantA, "byoh-uninstall-m1"),
+			want:  true,
+		},
+		{
+			name:  "still gets its ByoHost",
+			attrs: ownByoHost,
+			want:  true,
+		},
+		{
+			name:  "does not get byoh-token",
+			attrs: secret("get", TenantA, "byoh-token"),
+			want:  false,
+		},
+		{
+			name:  "does not get a credential Secret",
+			attrs: secret("get", TenantA, "h1-abc12-cred"),
+			want:  false,
+		},
+		{
+			name:  "does not get byoh-bootstrap-kc",
+			attrs: secret("get", TenantA, "byoh-bootstrap-kc"),
+			want:  false,
+		},
+		{
+			name:  "does not get the Secrets of host 2",
+			attrs: secret("get", TenantA, "m2-bootstrap"),
+			want:  false,
+		},
+		{
+			name:  "does not get host 2's installation Secret",
+			attrs: secret("get", TenantA, "byoh-install-m2"),
+			want:  false,
+		},
+		{
+			name:  "does not get host 2's uninstallation Secret",
+			attrs: secret("get", TenantA, "byoh-uninstall-m2"),
+			want:  false,
+		},
+		{
+			name:  "does not get its Secret name in tenant-b",
+			attrs: secret("get", TenantB, "m1-bootstrap"),
+			want:  false,
+		},
+		{
+			name:  "does not list Secrets in tenant-a",
+			attrs: secret("list", TenantA, ""),
+			want:  false,
+		},
+		{
+			name:  "does not watch Secrets in tenant-a",
+			attrs: secret("watch", TenantA, ""),
+			want:  false,
+		},
+		{
+			name:  "does not list Secrets in tenant-b",
+			attrs: secret("list", TenantB, ""),
+			want:  false,
+		},
+		{
+			name:  "does not list Secrets in kube-system",
+			attrs: secret("list", "kube-system", ""),
+			want:  false,
+		},
+		{
+			name:  "does not list Secrets in the manager namespace",
+			attrs: secret("list", "byoh-system", ""),
+			want:  false,
+		},
+		{
+			name:  "does not update its bootstrap Secret",
+			attrs: secret("update", TenantA, "m1-bootstrap"),
+			want:  false,
+		},
+	}
+	released := []row{
+		{
+			name:  "released host does not get the bootstrap Secret",
+			attrs: secret("get", TenantA, "m1-bootstrap"),
+			want:  false,
+		},
+		{
+			name:  "released host does not get the installation Secret",
+			attrs: secret("get", TenantA, "byoh-install-m1"),
+			want:  false,
+		},
+		{
+			name:  "released host does not get the uninstallation Secret",
+			attrs: secret("get", TenantA, "byoh-uninstall-m1"),
+			want:  false,
+		},
+		{
+			name:  "released host still gets its ByoHost",
+			attrs: ownByoHost,
+			want:  true,
+		},
+	}
+	rebound := []row{
+		{
+			name:  "second machine: gets the new bootstrap Secret",
+			attrs: secret("get", TenantA, "m3-bootstrap"),
+			want:  true,
+		},
+		{
+			name:  "second machine: gets the new installation Secret",
+			attrs: secret("get", TenantA, "byoh-install-m3"),
+			want:  true,
+		},
+		{
+			name:  "second machine: gets the new uninstallation Secret",
+			attrs: secret("get", TenantA, "byoh-uninstall-m3"),
+			want:  true,
+		},
+		{
+			name:  "second machine: does not get the old bootstrap Secret",
+			attrs: secret("get", TenantA, "m1-bootstrap"),
+			want:  false,
+		},
+		{
+			name:  "second machine: does not get the old installation Secret",
+			attrs: secret("get", TenantA, "byoh-install-m1"),
+			want:  false,
+		},
+		{
+			name:  "second machine: does not get the old uninstallation Secret",
+			attrs: secret("get", TenantA, "byoh-uninstall-m1"),
+			want:  false,
+		},
+	}
+
+	phases := []struct {
+		name     string
+		names    []string
+		sentinel string
+		want     bool
+		rows     []row
+	}{
+		{
+			name:     "bound",
+			names:    []string{"m1-bootstrap", "byoh-install-m1", "byoh-uninstall-m1"},
+			sentinel: "m1-bootstrap",
+			want:     true,
+			rows:     bound,
+		},
+		{
+			name:     "released",
+			names:    nil,
+			sentinel: "m1-bootstrap",
+			want:     false,
+			rows:     released,
+		},
+		{
+			name:     "rebound",
+			names:    []string{"m3-bootstrap", "byoh-install-m3", "byoh-uninstall-m3"},
+			sentinel: "m3-bootstrap",
+			want:     true,
+			rows:     rebound,
+		},
+	}
+
+	for _, source := range Sources {
+		h := harnesses[source]
+		for _, phase := range phases {
+			setHostSecretNames(t, h, host1, phase.names, phase.sentinel, phase.want)
+
+			for _, tc := range phase.rows {
+				t.Run(fmt.Sprintf("%s/%s/%s", source, phase.name, tc.name), func(t *testing.T) {
+					got, err := h.Allowed(t.Context(), host1, &tc.attrs)
+					require.NoError(t, err)
+					assert.Equal(t, tc.want, got)
+				})
+			}
+		}
+	}
+}
+
+// requireAllowedEventually waits until h reports want for subject and attrs. The
+// authorizer reads RBAC objects from a cache, so a new or changed object takes a
+// moment to show up.
+func requireAllowedEventually(t *testing.T, h *Harness, subject Subject, attrs *authv1.ResourceAttributes, want bool, msgAndArgs ...any) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		got, err := h.Allowed(t.Context(), subject, attrs)
+		return err == nil && got == want
+	}, 10*time.Second, 100*time.Millisecond, msgAndArgs...)
 }
