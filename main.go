@@ -219,6 +219,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		if err := (&byohcontrollers.ByoAdmissionReconciler{
 			ClientSet: opts.csrClientSet,
 			Client:    mgr.GetClient(),
+			APIReader: mgr.GetAPIReader(),
 
 			MaxCertificateLifetimeSeconds: opts.maxCertificateLifetimeSeconds,
 			TenantRevokedAnnotation:       opts.tenantRevokedAnnotation,
