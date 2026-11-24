@@ -35,6 +35,9 @@ type ByoHostReconciler struct {
 	// via the --byohostagent-heartbeat-timeout flag in main.go.
 	HeartbeatTimeoutPeriod time.Duration
 	Recorder               record.EventRecorder
+
+	// APIReader reads host-scoped Roles straight from the API server.
+	APIReader client.Reader
 }
 
 //+kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=byohosts,verbs=get;list;watch;create;update;patch;delete
@@ -88,14 +91,56 @@ func (r *ByoHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ 
 			logger.Info("deleted uninstallation secret", "secret", secret.Name)
 		}
 
+		// The host is released, so it may no longer read the Secrets of its binding.
+		err = r.revokeSecretAccessIfReleased(ctx, byoHost)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+
 		byoHost.Spec.UninstallationSecret = nil
 		logger.Info("cleared uninstallationSecret reference on ByoHost")
+	}
+
+	// A host without an installer config has no uninstallation Secret, so the
+	// branch above skips it. A released host has no machine reference and no
+	// bootstrap Secret reference.
+	if byoHost.Status.MachineRef == nil && byoHost.Spec.BootstrapSecret == nil && !hasCleanupAnnotation {
+		revokeErr := r.revokeSecretAccessIfReleased(ctx, byoHost)
+		if revokeErr != nil {
+			return ctrl.Result{}, revokeErr
+		}
 	}
 
 	r.reconcileHeartbeat(ctx, byoHost)
 
 	logger.Info("Reconcile request received")
 	return ctrl.Result{RequeueAfter: r.HeartbeatTimeoutPeriod / 2}, nil
+}
+
+// revokeSecretAccessIfReleased removes the Secret rule from the Role of byoHost
+// once the host is released. The cached host can predate an attach that just
+// granted the rule, so the check reads the host from the API server.
+func (r *ByoHostReconciler) revokeSecretAccessIfReleased(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost) error {
+	current := &infrastructurev1beta1.ByoHost{}
+	err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get ByoHost %q: %w", byoHost.Name, err)
+	}
+
+	_, hasCleanupAnnotation := current.GetAnnotations()[infrastructurev1beta1.HostCleanupAnnotation]
+	if current.Status.MachineRef != nil || current.Spec.BootstrapSecret != nil || hasCleanupAnnotation {
+		return nil
+	}
+
+	err = setHostSecretAccess(ctx, r.APIReader, r.Client, current, nil)
+	if err != nil {
+		return fmt.Errorf("revoke Secret access of ByoHost %q: %w", byoHost.Name, err)
+	}
+
+	return nil
 }
 
 // lastHeartbeatWriteTime scans for whichever managedFields entry owns the

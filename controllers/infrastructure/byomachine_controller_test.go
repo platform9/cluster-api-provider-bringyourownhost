@@ -22,6 +22,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	infrav1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 )
@@ -542,4 +543,96 @@ func TestByoMachineReconciler_setUninstallationSecretForByoHost_withoutMachineRe
 
 	require.NoError(t, err)
 	assert.Nil(t, host.Spec.UninstallationSecret)
+}
+
+func TestByoMachineReconciler_Reconcile_severalAttachedHosts(t *testing.T) {
+	const machineName = "m1"
+	labelValue := generateSafeLabelValue(hostSecretsNamespace, machineName)
+
+	testCases := []struct {
+		name        string
+		deleting    bool
+		wantErr     bool
+		wantCleanup bool
+	}{
+		{
+			name:        "machine in use",
+			deleting:    false,
+			wantErr:     true,
+			wantCleanup: false,
+		},
+		{
+			name:        "machine being deleted",
+			deleting:    true,
+			wantErr:     false,
+			wantCleanup: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := runtime.NewScheme()
+			require.NoError(t, clientgoscheme.AddToScheme(scheme))
+			require.NoError(t, infrav1.AddToScheme(scheme))
+			require.NoError(t, clusterv1.AddToScheme(scheme))
+
+			machine := &clusterv1.Machine{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      machineName,
+					Namespace: hostSecretsNamespace,
+					Labels:    map[string]string{clusterv1.ClusterNameLabel: "c1"},
+				},
+			}
+			cluster := &clusterv1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: hostSecretsNamespace},
+				Spec: clusterv1.ClusterSpec{
+					InfrastructureRef: clusterv1.ContractVersionedObjectReference{Name: "bc1"},
+				},
+			}
+			byoCluster := &infrav1.ByoCluster{ObjectMeta: metav1.ObjectMeta{Name: "bc1", Namespace: hostSecretsNamespace}}
+			byoMachine := &infrav1.ByoMachine{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       machineName,
+					Namespace:  hostSecretsNamespace,
+					Labels:     map[string]string{clusterv1.ClusterNameLabel: "c1"},
+					Finalizers: []string{infrav1.MachineFinalizer},
+					OwnerReferences: []metav1.OwnerReference{{
+						APIVersion: clusterv1.GroupVersion.String(),
+						Kind:       "Machine",
+						Name:       machineName,
+					}},
+				},
+			}
+			if tc.deleting {
+				byoMachine.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+			}
+			objects := []client.Object{machine, cluster, byoCluster, byoMachine}
+			for _, name := range []string{"h1", "h2"} {
+				objects = append(objects, &infrav1.ByoHost{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      name,
+						Namespace: hostSecretsNamespace,
+						Labels:    map[string]string{infrav1.AttachedByoMachineLabel: labelValue},
+					},
+				})
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+			r := &ByoMachineReconciler{Client: c, APIReader: c, Scheme: scheme, Recorder: record.NewFakeRecorder(8)}
+
+			_, err := r.Reconcile(t.Context(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(byoMachine)})
+
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			for _, name := range []string{"h1", "h2"} {
+				host := &infrav1.ByoHost{}
+				err = c.Get(t.Context(), client.ObjectKey{Namespace: hostSecretsNamespace, Name: name}, host)
+				require.NoError(t, err)
+				_, hasCleanup := host.Annotations[infrav1.HostCleanupAnnotation]
+				assert.Equal(t, tc.wantCleanup, hasCleanup, name)
+			}
+		})
+	}
 }
