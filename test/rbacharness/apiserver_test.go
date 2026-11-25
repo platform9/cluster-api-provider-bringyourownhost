@@ -1023,14 +1023,24 @@ func TestRBAC_ManagerCreatesHostRBAC(t *testing.T) {
 			require.NoError(t, err)
 
 			clusterRoleName, manager := managerIdentity(t, admin)
-			createRoles := &authv1.ResourceAttributes{Verb: "create", Group: rbacAPIGroup, Resource: "roles", Namespace: TenantA}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), manager, createRoles)
-				return reviewErr == nil && got
-			}, 10*time.Second, 100*time.Millisecond)
+			createRoles := &authv1.ResourceAttributes{
+				Verb:      "create",
+				Group:     rbacAPIGroup,
+				Resource:  "roles",
+				Namespace: TenantA,
+			}
+			requireAllowedEventually(t, h, manager, createRoles, true)
 
-			host1 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"}
-			startOnboarding(t, h, adminClient, &hostOnboarding{host: host1, tokenID: "abcdef", csrName: "byoh-csr-h1"})
+			host1 := identity.HostIdentity{
+				TenantNamespace:    TenantA,
+				NormalizedHostName: "h1",
+				Suffix:             "abc12",
+			}
+			startOnboarding(t, h, adminClient, &hostOnboarding{
+				host:    host1,
+				tokenID: "abcdef",
+				csrName: "byoh-csr-h1",
+			})
 
 			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h1")
 			require.NoError(t, err)
@@ -1046,13 +1056,22 @@ func TestRBAC_ManagerCreatesHostRBAC(t *testing.T) {
 			require.NoError(t, err)
 
 			subject := tenantGroupSubject(host1.String())
-			ownGet := &authv1.ResourceAttributes{Verb: "get", Group: byohGroup, Resource: "byohosts", Namespace: TenantA, Name: ownHost}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), subject, ownGet)
-				return reviewErr == nil && got
-			}, 10*time.Second, 100*time.Millisecond)
+			ownGet := &authv1.ResourceAttributes{
+				Verb:      "get",
+				Group:     byohGroup,
+				Resource:  "byohosts",
+				Namespace: TenantA,
+				Name:      ownHost,
+			}
+			requireAllowedEventually(t, h, subject, ownGet, true)
 
-			otherGet := &authv1.ResourceAttributes{Verb: "get", Group: byohGroup, Resource: "byohosts", Namespace: TenantA, Name: otherHost}
+			otherGet := &authv1.ResourceAttributes{
+				Verb:      "get",
+				Group:     byohGroup,
+				Resource:  "byohosts",
+				Namespace: TenantA,
+				Name:      otherHost,
+			}
 			got, err := h.Allowed(t.Context(), subject, otherGet)
 			require.NoError(t, err)
 			assert.False(t, got)
@@ -1069,14 +1088,24 @@ func TestRBAC_ManagerCreatesHostRBAC(t *testing.T) {
 			_, err = admin.RbacV1().ClusterRoles().Update(t.Context(), clusterRole, metav1.UpdateOptions{})
 			require.NoError(t, err)
 
-			deleteByoHost := &authv1.ResourceAttributes{Verb: "delete", Group: byohGroup, Resource: "byohosts", Namespace: TenantA}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), manager, deleteByoHost)
-				return reviewErr == nil && !got
-			}, 10*time.Second, 100*time.Millisecond)
+			deleteByoHost := &authv1.ResourceAttributes{
+				Verb:      "delete",
+				Group:     byohGroup,
+				Resource:  "byohosts",
+				Namespace: TenantA,
+			}
+			requireAllowedEventually(t, h, manager, deleteByoHost, false)
 
-			host3 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h3", Suffix: "qrs45"}
-			startOnboarding(t, h, adminClient, &hostOnboarding{host: host3, tokenID: "ghijkl", csrName: "byoh-csr-h3"})
+			host3 := identity.HostIdentity{
+				TenantNamespace:    TenantA,
+				NormalizedHostName: "h3",
+				Suffix:             "qrs45",
+			}
+			startOnboarding(t, h, adminClient, &hostOnboarding{
+				host:    host3,
+				tokenID: "ghijkl",
+				csrName: "byoh-csr-h3",
+			})
 
 			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h3")
 			require.Error(t, err)
@@ -1109,14 +1138,24 @@ func TestRBAC_ManagerGrantsHostSecrets(t *testing.T) {
 			require.NoError(t, err)
 
 			clusterRoleName, manager := managerIdentity(t, admin)
-			updateRoles := &authv1.ResourceAttributes{Verb: "update", Group: rbacAPIGroup, Resource: "roles", Namespace: TenantA}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), manager, updateRoles)
-				return reviewErr == nil && got
-			}, 10*time.Second, 100*time.Millisecond)
+			updateRoles := &authv1.ResourceAttributes{
+				Verb:      "update",
+				Group:     rbacAPIGroup,
+				Resource:  "roles",
+				Namespace: TenantA,
+			}
+			requireAllowedEventually(t, h, manager, updateRoles, true)
 
-			host1 := identity.HostIdentity{TenantNamespace: TenantA, NormalizedHostName: "h1", Suffix: "abc12"}
-			startOnboarding(t, h, adminClient, &hostOnboarding{host: host1, tokenID: "abcdef", csrName: "byoh-csr-h1"})
+			host1 := identity.HostIdentity{
+				TenantNamespace:    TenantA,
+				NormalizedHostName: "h1",
+				Suffix:             "abc12",
+			}
+			startOnboarding(t, h, adminClient, &hostOnboarding{
+				host:    host1,
+				tokenID: "abcdef",
+				csrName: "byoh-csr-h1",
+			})
 			err = reconcileAsManager(t.Context(), h, scheme, manager, "byoh-csr-h1")
 			require.NoError(t, err)
 
@@ -1138,11 +1177,13 @@ func TestRBAC_ManagerGrantsHostSecrets(t *testing.T) {
 			require.NoError(t, err)
 
 			subject := tenantGroupSubject(host1.String())
-			getBootstrap := &authv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: TenantA, Name: "m1-bootstrap"}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), subject, getBootstrap)
-				return reviewErr == nil && got
-			}, 10*time.Second, 100*time.Millisecond)
+			getBootstrap := &authv1.ResourceAttributes{
+				Verb:      "get",
+				Resource:  "secrets",
+				Namespace: TenantA,
+				Name:      "m1-bootstrap",
+			}
+			requireAllowedEventually(t, h, subject, getBootstrap, true)
 
 			// Take get on Secrets away from the manager. The rule grants it, so
 			// the API server must now refuse the new names as an escalation.
@@ -1156,11 +1197,12 @@ func TestRBAC_ManagerGrantsHostSecrets(t *testing.T) {
 			_, err = admin.RbacV1().ClusterRoles().Update(t.Context(), clusterRole, metav1.UpdateOptions{})
 			require.NoError(t, err)
 
-			getSecrets := &authv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: TenantA}
-			require.Eventually(t, func() bool {
-				got, reviewErr := h.Allowed(t.Context(), manager, getSecrets)
-				return reviewErr == nil && !got
-			}, 10*time.Second, 100*time.Millisecond)
+			getSecrets := &authv1.ResourceAttributes{
+				Verb:      "get",
+				Resource:  "secrets",
+				Namespace: TenantA,
+			}
+			requireAllowedEventually(t, h, manager, getSecrets, false)
 
 			err = setSecrets([]string{"m2-bootstrap"})
 			require.Error(t, err)
@@ -1429,4 +1471,110 @@ func requireAllowedEventually(t *testing.T, h *Harness, subject Subject, attrs *
 		got, err := h.Allowed(t.Context(), subject, attrs)
 		return err == nil && got == want
 	}, 10*time.Second, 100*time.Millisecond, msgAndArgs...)
+}
+
+// managerAccessCase is one access review of the manager ServiceAccount.
+type managerAccessCase struct {
+	name      string
+	attrs     authv1.ResourceAttributes
+	wantAllow bool
+}
+
+// assertManagerAccess runs every case as the manager ServiceAccount against
+// the shipped manager RBAC of each source. The authorizer reads informer
+// caches, so the first allowed case is polled until the shipped rules are
+// visible. Denied cases are checked once afterwards.
+func assertManagerAccess(t *testing.T, cases []managerAccessCase) {
+	t.Helper()
+
+	for _, source := range Sources {
+		t.Run(string(source), func(t *testing.T) {
+			h, err := Start(t.Context(), source)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, h.Stop()) })
+
+			admin, err := kubernetes.NewForConfig(h.AdminConfig())
+			require.NoError(t, err)
+			_, manager := managerIdentity(t, admin)
+
+			for i := range cases {
+				tc := &cases[i]
+				t.Run(tc.name, func(t *testing.T) {
+					if tc.wantAllow {
+						requireAllowedEventually(t, h, manager, &tc.attrs, true)
+
+						return
+					}
+
+					got, reviewErr := h.Allowed(t.Context(), manager, &tc.attrs)
+					require.NoError(t, reviewErr)
+					assert.False(t, got)
+				})
+			}
+		})
+	}
+}
+
+// TestRBAC_ManagerNamespaces checks that the manager can read a Namespace and
+// nothing more. Denied cases run after the allowed one in each source, so a
+// denial is not an artifact of a cache that has not synced.
+func TestRBAC_ManagerNamespaces(t *testing.T) {
+	namespaces := func(verb string) authv1.ResourceAttributes {
+		return authv1.ResourceAttributes{Verb: verb, Resource: "namespaces"}
+	}
+
+	assertManagerAccess(t, []managerAccessCase{
+		{
+			name:      "get namespaces",
+			attrs:     namespaces("get"),
+			wantAllow: true,
+		},
+		{
+			name:      "list namespaces",
+			attrs:     namespaces("list"),
+			wantAllow: false,
+		},
+		{
+			name:      "watch namespaces",
+			attrs:     namespaces("watch"),
+			wantAllow: false,
+		},
+		{
+			name:      "update namespaces",
+			attrs:     namespaces("update"),
+			wantAllow: false,
+		},
+		{
+			name:      "delete namespaces",
+			attrs:     namespaces("delete"),
+			wantAllow: false,
+		},
+	})
+}
+
+// TestRBAC_ManagerApproveSigner checks that the manager may approve only the
+// kube-apiserver-client signer. Approving a CSR of another signer is refused
+// by the API server with Forbidden, so the approver must not touch those.
+func TestRBAC_ManagerApproveSigner(t *testing.T) {
+	approve := func(signer string) authv1.ResourceAttributes {
+		return authv1.ResourceAttributes{
+			Verb:     "approve",
+			Group:    "certificates.k8s.io",
+			Resource: "signers",
+			Name:     signer,
+		}
+	}
+
+	assertManagerAccess(t, []managerAccessCase{
+		{
+			name:      "approve kube-apiserver-client",
+			attrs:     approve("kubernetes.io/kube-apiserver-client"),
+			wantAllow: true,
+		},
+		{
+			name:      "approve kube-apiserver-client-kubelet",
+			attrs:     approve("kubernetes.io/kube-apiserver-client-kubelet"),
+			wantAllow: false,
+		},
+	})
 }
