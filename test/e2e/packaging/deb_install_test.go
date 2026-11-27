@@ -77,6 +77,10 @@ var _ = Describe("pf9-byohost deb", func() {
 		assertEnvironmentFile(ctx, containerID, "after-install.sh")
 		assertServiceEnabled(ctx, containerID)
 
+		// dpkg runs the installed package's prerm with "upgrade" even when
+		// the version is the same.
+		assertUpgradeKeepsHost(ctx, containerID, []string{"dpkg", "-i", debContainerPath})
+
 		By("uninstalling the deb")
 		uninstallOutput, exitCode, err := execInContainer(ctx, containerID, []string{"dpkg", "-r", "pf9-byohost-agent"}, nil)
 		Expect(err).NotTo(HaveOccurred())
