@@ -285,8 +285,9 @@ func TestHostReconciler_ExecuteAgentUpgrade_SuccessDebian(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, 1, u.cmdRunner.RunCmdCallCount())
-	_, cmd := u.cmdRunner.RunCmdArgsForCall(0)
-	assert.Equal(t, fmt.Sprintf("dpkg -i %s", artifactPath), cmd)
+	installCtx, cmd := u.cmdRunner.RunCmdArgsForCall(0)
+	assert.Equal(t, fmt.Sprintf("systemd-run --scope --quiet --collect dpkg -i %s", artifactPath), cmd)
+	assert.Nil(t, installCtx.Done(), "the install must not be canceled when the agent shuts down")
 	require.Equal(t, 1, u.exitCallCount)
 }
 
@@ -306,8 +307,9 @@ func TestHostReconciler_ExecuteAgentUpgrade_SuccessRHEL(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, 1, u.cmdRunner.RunCmdCallCount())
-	_, cmd := u.cmdRunner.RunCmdArgsForCall(0)
-	assert.Equal(t, fmt.Sprintf("rpm -Uvh %s", artifactPath), cmd)
+	installCtx, cmd := u.cmdRunner.RunCmdArgsForCall(0)
+	assert.Equal(t, fmt.Sprintf("systemd-run --scope --quiet --collect rpm -Uvh %s", artifactPath), cmd)
+	assert.Nil(t, installCtx.Done(), "the install must not be canceled when the agent shuts down")
 	assert.NotContains(t, cmd, "--oldpackage")
 	require.Equal(t, 1, u.exitCallCount)
 }

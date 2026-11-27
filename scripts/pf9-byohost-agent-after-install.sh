@@ -32,4 +32,6 @@ echo "REGION=$REGION" >> /etc/pf9-byohost-agent.service.d/pf9-byohost-agent.conf
 
 systemctl daemon-reload
 systemctl enable pf9-byohost-agent.service
-systemctl start pf9-byohost-agent.service
+# Starts it on install, restarts it onto the new binary on upgrade. --no-block
+# so the install doesn't wait on the agent, which may be the process running it.
+systemctl restart --no-block pf9-byohost-agent.service

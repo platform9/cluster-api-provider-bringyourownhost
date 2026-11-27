@@ -290,7 +290,10 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 	}
 
 	logger.Info("installing agent upgrade package", "family", family)
-	if err = r.CmdRunner.RunCmd(ctx, installCmd); err != nil {
+	// The package scripts may stop or restart this agent. Don't let this
+	// process's shutdown cancel the install (installCmd also runs it outside
+	// the agent's cgroup).
+	if err = r.CmdRunner.RunCmd(context.WithoutCancel(ctx), installCmd); err != nil {
 		return r.failAgentUpgrade(ctx, byoHost, err, "error installing agent upgrade package",
 			"PackageInstallFailed", infrastructurev1beta1.PackageInstallFailedReason)
 	}
@@ -375,12 +378,17 @@ func verifyChecksum(path, expected string) error {
 // never operator-supplied content, and never includes a force-downgrade
 // flag (see docs/proposals/agent-self-upgrade-adr.md §2.4: a downgrade
 // failing here is the intended backstop, not a bug to route around).
+//
+// Run the package manager in its own systemd scope. Stopping the agent's
+// service kills every process in the service's cgroup, including the
+// agent's children.
 func agentPackageInstallCommand(family, artifactPath string) (string, error) {
+	const scope = "systemd-run --scope --quiet --collect"
 	switch family {
 	case infrastructurev1beta1.HostOSFamilyDebian:
-		return fmt.Sprintf("dpkg -i %s", artifactPath), nil
+		return fmt.Sprintf("%s dpkg -i %s", scope, artifactPath), nil
 	case infrastructurev1beta1.HostOSFamilyRHEL:
-		return fmt.Sprintf("rpm -Uvh %s", artifactPath), nil
+		return fmt.Sprintf("%s rpm -Uvh %s", scope, artifactPath), nil
 	default:
 		return "", fmt.Errorf("unrecognized package family %q", family)
 	}
