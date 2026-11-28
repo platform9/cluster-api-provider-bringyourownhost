@@ -25,6 +25,8 @@ const (
 	ByohAgentDebPackageFilename = "pf9-byohost-agent.deb"
 	// ByohAgentServiceName is the name of the agent service
 	ByohAgentServiceName = "pf9-byohost-agent"
+	// ByohAgentBinaryPath is where the agent package installs the agent
+	ByohAgentBinaryPath = "/binary/pf9-byoh-hostagent"
 	// ByohAgentLogPath is the path to the BYOH agent log file
 	ByohAgentLogPath = "/var/log/pf9/byoh/byoh-agent.log"
 	// ByohConfigDir is the directory for BYOH configuration
