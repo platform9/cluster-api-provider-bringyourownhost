@@ -468,6 +468,11 @@ var _ = Describe("Controllers/ByomachineController", func() {
 						res, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
 						Expect(err).NotTo(HaveOccurred())
 						Expect(res.RequeueAfter).To(Equal(controllers.RequeueInstallerConfigTime))
+
+						createdByoMachine := &infrastructurev1beta1.ByoMachine{}
+						Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)).To(Succeed())
+						Expect(conditions.GetReason(createdByoMachine, infrastructurev1beta1.BYOHostReady)).
+							To(Equal(infrastructurev1beta1.InstallationSecretNotAvailableReason))
 					})
 
 					It("should patch byohost if installer config is ready", func() {

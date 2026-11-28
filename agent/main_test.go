@@ -28,8 +28,12 @@ import (
 
 	certv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -640,4 +644,96 @@ func TestNewManagerScopesCacheToThisHost(t *testing.T) {
 
 	require.Len(t, hosts.Items, 1)
 	assert.Equal(t, opts.byoHostName, hosts.Items[0].Name)
+}
+
+func TestBootstrapHost(t *testing.T) {
+	const (
+		tenantNamespace    = "default"
+		normalizedHostName = "w1"
+		hostIdentity       = "byoh:host:default:w1-b4jtc"
+	)
+
+	// setup writes rehomeIdentity to a new state directory and returns its path.
+	setup := func(t *testing.T, rehomeIdentity string) (stateDir, rehomePath string) {
+		t.Helper()
+
+		originalConfigPath, originalBootstrap, originalExpiry := registration.ConfigPath, bootstrapKubeConfig, certExpiryDuration
+		t.Cleanup(func() {
+			registration.ConfigPath, bootstrapKubeConfig, certExpiryDuration = originalConfigPath, originalBootstrap, originalExpiry
+		})
+		stateDir = t.TempDir()
+		registration.ConfigPath = filepath.Join(stateDir, "config")
+		bootstrapKubeConfig = filepath.Join(t.TempDir(), "bootstrap-kubeconfig.yaml")
+		certExpiryDuration = int64(time.Hour.Seconds())
+
+		rehomePath = filepath.Join(stateDir, registration.RehomeIdentityFileName)
+		require.NoError(t, os.WriteFile(rehomePath, []byte(rehomeIdentity), 0o600))
+		return stateDir, rehomePath
+	}
+
+	t.Run("requests a certificate for the rehome identity", func(t *testing.T) {
+		startAgentEnvtest(t)
+		stateDir, rehomePath := setup(t, hostIdentity)
+		require.NoError(t, clientcmd.WriteToFile(clientcmdapi.Config{
+			Clusters: map[string]*clientcmdapi.Cluster{"test": {Server: agentCfg.Host, CertificateAuthorityData: agentCfg.CAData}},
+			AuthInfos: map[string]*clientcmdapi.AuthInfo{"test": {
+				Token:                 "abcdef.0123456789abcdef",
+				ClientCertificateData: agentCfg.CertData,
+				ClientKeyData:         agentCfg.KeyData,
+			}},
+			Contexts:       map[string]*clientcmdapi.Context{"test": {Cluster: "test", AuthInfo: "test"}},
+			CurrentContext: "test",
+		}, bootstrapKubeConfig))
+		clientset, err := kubernetes.NewForConfig(agentCfg)
+		require.NoError(t, err)
+		csrs := clientset.CertificatesV1().CertificateSigningRequests()
+
+		done := make(chan error, 1)
+		go func() { done <- bootstrapHost(t.Context(), logr.Discard(), tenantNamespace, normalizedHostName) }()
+
+		var csr *certv1.CertificateSigningRequest
+		require.Eventually(t, func() bool {
+			list, listErr := csrs.List(t.Context(), metav1.ListOptions{})
+			if listErr != nil || len(list.Items) == 0 {
+				return false
+			}
+			csr = &list.Items[0]
+			return true
+		}, 10*time.Second, 100*time.Millisecond)
+		t.Cleanup(func() { _ = csrs.Delete(context.Background(), csr.Name, metav1.DeleteOptions{}) })
+
+		block, _ := pem.Decode(csr.Spec.Request)
+		require.NotNil(t, block)
+		request, err := x509.ParseCertificateRequest(block.Bytes)
+		require.NoError(t, err)
+		assert.Equal(t, hostIdentity, request.Subject.CommonName)
+		assert.FileExists(t, rehomePath, "must stay until the certificate is issued")
+
+		csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
+			Type: certv1.CertificateApproved, Status: corev1.ConditionTrue, Reason: "Test",
+		})
+		csr, err = csrs.UpdateApproval(t.Context(), csr.Name, csr, metav1.UpdateOptions{})
+		require.NoError(t, err)
+		csr.Status.Certificate = certPEMWithCommonName(t, hostIdentity, time.Minute, time.Hour)
+		_, err = csrs.UpdateStatus(t.Context(), csr, metav1.UpdateOptions{})
+		require.NoError(t, err)
+
+		require.NoError(t, <-done)
+		assert.FileExists(t, filepath.Join(stateDir, "config"))
+		assert.NoFileExists(t, rehomePath)
+	})
+
+	t.Run("keeps the rehome identity when bootstrap fails", func(t *testing.T) {
+		_, rehomePath := setup(t, hostIdentity)
+
+		require.Error(t, bootstrapHost(t.Context(), logr.Discard(), tenantNamespace, normalizedHostName))
+		assert.FileExists(t, rehomePath)
+	})
+
+	t.Run("does not onboard with another host's identity", func(t *testing.T) {
+		stateDir, _ := setup(t, "byoh:host:default:w2-b4jtc")
+
+		require.ErrorContains(t, bootstrapHost(t.Context(), logr.Discard(), tenantNamespace, normalizedHostName), "is not for host")
+		assert.NoFileExists(t, filepath.Join(stateDir, registration.StateFileName))
+	})
 }

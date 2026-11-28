@@ -1,4 +1,5 @@
 // Copyright 2021 VMware, Inc. All Rights Reserved.
+// Copyright 2026 Platform9, Inc. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 package v1beta1
@@ -18,6 +19,7 @@ type K8sInstallerConfigTemplateStatus struct {
 
 //+kubebuilder:object:root=true
 //+kubebuilder:subresource:status
+//+kubebuilder:metadata:labels="clusterctl.cluster.x-k8s.io/move="
 
 // K8sInstallerConfigTemplate is the Schema for the k8sinstallerconfigtemplates API
 type K8sInstallerConfigTemplate struct {

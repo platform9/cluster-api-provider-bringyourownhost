@@ -16,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/record"
 	"k8s.io/utils/ptr"
 	controlplanev1 "sigs.k8s.io/cluster-api/api/controlplane/kubeadm/v1beta2"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -482,4 +483,63 @@ func TestByoMachineReconciler_markHostForCleanup_keepsHostOnReplacement(t *testi
 
 		f.expect(t, keepHost(reasonBelowDesiredReplicas), f.cluster(false), f.byoMachine(nil), machine, kcp, other1, other2)
 	})
+}
+
+func TestByoMachineReconciler_reconcileNormal_restoresMachineRef(t *testing.T) {
+	const attached = "default.machine-1"
+
+	for name, tc := range map[string]struct {
+		bootstrappedFor string
+		restored        bool
+	}{
+		"bootstrapped for this machine":    {attached, true},
+		"bootstrapped for another machine": {"default.old-machine", false},
+		"installed by an older agent":      {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newHostCleanupFixture(t)
+			byoMachine := f.byoMachine(nil)
+			host := &infrav1.ByoHost{ObjectMeta: metav1.ObjectMeta{
+				Name:      "host",
+				Namespace: hcNamespace,
+				Labels:    map[string]string{infrav1.AttachedByoMachineLabel: attached},
+			}}
+			if tc.bootstrappedFor != "" {
+				host.Annotations = map[string]string{infrav1.K8sBootstrappedForAnnotation: tc.bootstrappedFor}
+			}
+			host.Spec.UninstallationSecret = &corev1.ObjectReference{Name: "not-moved", Namespace: hcNamespace}
+			fakeClient := fake.NewClientBuilder().WithScheme(f.scheme).
+				WithObjects(host, byoMachine).WithStatusSubresource(host).Build()
+			recorder := record.NewFakeRecorder(1)
+			r := &ByoMachineReconciler{Client: fakeClient, Recorder: recorder}
+
+			_, err := r.reconcileNormal(t.Context(), &byoMachineScope{
+				Cluster: f.cluster(false), ByoMachine: byoMachine, ByoHost: host,
+			})
+			require.NoError(t, err)
+
+			updated := &infrav1.ByoHost{}
+			require.NoError(t, fakeClient.Get(t.Context(), client.ObjectKeyFromObject(host), updated))
+			if !tc.restored {
+				require.Nil(t, updated.Status.MachineRef)
+				assert.Contains(t, <-recorder.Events, "MachineRefNotRestored")
+				return
+			}
+			require.NotNil(t, updated.Status.MachineRef)
+			assert.Equal(t, byoMachine.Name, updated.Status.MachineRef.Name)
+			assert.Equal(t, byoMachine.UID, updated.Status.MachineRef.UID)
+			assert.Nil(t, updated.Spec.UninstallationSecret)
+			assert.Empty(t, recorder.Events)
+		})
+	}
+}
+
+func TestByoMachineReconciler_setUninstallationSecretForByoHost_withoutMachineRef(t *testing.T) {
+	host := &infrav1.ByoHost{}
+
+	// no client, so any lookup or patch panics
+	_, err := (&ByoMachineReconciler{}).setUninstallationSecretForByoHost(t.Context(), &byoMachineScope{ByoHost: host})
+
+	require.NoError(t, err)
+	assert.Nil(t, host.Spec.UninstallationSecret)
 }

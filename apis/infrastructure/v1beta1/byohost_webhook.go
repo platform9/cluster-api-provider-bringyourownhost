@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	v1 "k8s.io/api/admission/v1"
@@ -42,6 +43,9 @@ var managerServiceAccounts = map[string]struct{}{
 	byohSystemManagerServiceAccount: struct{}{},
 }
 
+// clusterctl move runs as cluster admin, which can approve any CSR anyway
+const clusterAdminGroup = "system:masters"
+
 // Precompile email-like regex for efficiency. It matches "user@example.com" and
 // the "<du>:user@example.com" format given to PCD-K users by oidc-proxy
 var emailLikeUserRegex = regexp.MustCompile(`^([a-zA-Z0-9.-]+:)?[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`)
@@ -71,6 +75,9 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	userName := req.UserInfo.Username
 	// allow manager service account to patch ByoHost
 	if _, ok := managerServiceAccounts[userName]; ok {
+		return admission.Allowed("")
+	}
+	if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
 		return admission.Allowed("")
 	}
 
@@ -188,7 +195,7 @@ func (v *ByoHostValidator) handleDelete(ctx context.Context, req *admission.Requ
 // ByoHostIdentityStamper records which certificate identity may act as a host,
 // taken from whoever authenticated the creating request. Renewal is authorized
 // against that record, so it must come from the request and never from the
-// object body.
+// object body, unless a cluster admin creates the host (clusterctl move).
 //
 // It is a spec field rather than a status one because the API server drops the
 // status stanza on create, so a webhook cannot stamp status at creation time.
@@ -210,10 +217,15 @@ func (s *ByoHostIdentityStamper) Handle(_ context.Context, req admission.Request
 
 	// Only a host certificate gets stamped. An operator or the manager creates
 	// hosts under its own identity, which names no host and would make the
-	// record meaningless. A caller that is not a host must also not be able to
-	// plant an identity of its own, because renewal is authorized against it.
+	// record meaningless. A caller that is not a host or a cluster admin must
+	// also not be able to plant an identity of its own, because renewal is
+	// authorized against it.
 	if _, err := identity.Parse(req.UserInfo.Username); err != nil {
 		if byoHost.Spec.Identity == "" {
+			return admission.Allowed("")
+		}
+		// keep the identity on clusterctl move, the agent needs it
+		if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
 			return admission.Allowed("")
 		}
 

@@ -247,8 +247,8 @@ func (r *ByoMachineReconciler) reconcileNormal(ctx context.Context, machineScope
 
 	if machineScope.ByoHost != nil {
 		// if there is already byohost associated with it, make sure the paused status of byohost is false
-		if err := r.setPausedConditionForByoHost(ctx, machineScope, false); err != nil {
-			logger.Error(err, "Set resume flag for byohost failed")
+		if err := r.resumeByoHost(ctx, machineScope); err != nil {
+			logger.Error(err, "Resume byohost failed")
 			return ctrl.Result{}, err
 		}
 	}
@@ -470,6 +470,42 @@ func (r *ByoMachineReconciler) setPausedConditionForByoHost(ctx context.Context,
 	return helper.Patch(ctx, machineScope.ByoHost)
 }
 
+func (r *ByoMachineReconciler) resumeByoHost(ctx context.Context, machineScope *byoMachineScope) error {
+	if err := r.setPausedConditionForByoHost(ctx, machineScope, false); err != nil {
+		return err
+	}
+	return r.restoreMachineRef(ctx, machineScope)
+}
+
+// restoreMachineRef sets status.machineRef again after clusterctl move dropped it.
+// Hosts without a matching bootstrap annotation are skipped, with a machineRef
+// the agent would install k8s again on a live node.
+func (r *ByoMachineReconciler) restoreMachineRef(ctx context.Context, machineScope *byoMachineScope) error {
+	byoHost := machineScope.ByoHost
+	if byoHost.Status.MachineRef != nil {
+		return nil
+	}
+	if byoHost.Annotations[infrav1.K8sBootstrappedForAnnotation] != byoHost.Labels[infrav1.AttachedByoMachineLabel] {
+		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeWarning, "MachineRefNotRestored", "ByoHost %s has no matching %s annotation", byoHost.Name, infrav1.K8sBootstrappedForAnnotation)
+		return nil
+	}
+	helper, err := patch.NewHelper(machineScope.ByoHost, r.Client)
+	if err != nil {
+		return err
+	}
+	machineScope.ByoHost.Status.MachineRef = &corev1.ObjectReference{
+		APIVersion: machineScope.ByoMachine.APIVersion,
+		Kind:       machineScope.ByoMachine.Kind,
+		Namespace:  machineScope.ByoMachine.Namespace,
+		Name:       machineScope.ByoMachine.Name,
+		UID:        machineScope.ByoMachine.UID,
+	}
+	// clusterctl doesn't move this secret, reconcileNormal sets it again
+	byoHost.Spec.UninstallationSecret = nil
+	log.FromContext(ctx).Info("Restored machine reference on byohost", "byohost", machineScope.ByoHost.Name)
+	return helper.Patch(ctx, machineScope.ByoHost)
+}
+
 func (r *ByoMachineReconciler) getInstallerConfigAndHelper(ctx context.Context, machineScope *byoMachineScope) (*unstructured.Unstructured, *patch.Helper, ctrl.Result, error) {
 	logger := log.FromContext(ctx).WithValues("cluster", machineScope.Cluster.Name)
 	installerConfig, ready, err := r.getInstallerConfigAndStatus(ctx, machineScope)
@@ -478,6 +514,8 @@ func (r *ByoMachineReconciler) getInstallerConfigAndHelper(ctx context.Context, 
 	}
 	if !ready {
 		logger.Info("Installer config is not ready, requeuing")
+		// installer config controller waits for this reason, after a move nothing else sets it
+		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.InstallationSecretNotAvailableReason, clusterv1.ConditionSeverityInfo, "")
 		return installerConfig, nil, ctrl.Result{RequeueAfter: RequeueInstallerConfigTime}, nil
 	}
 
@@ -509,6 +547,10 @@ func (r *ByoMachineReconciler) setInstallationSecretForByoHost(ctx context.Conte
 }
 
 func (r *ByoMachineReconciler) setUninstallationSecretForByoHost(ctx context.Context, machineScope *byoMachineScope) (ctrl.Result, error) {
+	// the ByoHost controller deletes the secret of a host without a machineRef
+	if machineScope.ByoHost.Status.MachineRef == nil {
+		return ctrl.Result{}, nil
+	}
 	installerConfig, helper, result, err := r.getInstallerConfigAndHelper(ctx, machineScope)
 	if (err != nil || result != ctrl.Result{}) {
 		return result, err
