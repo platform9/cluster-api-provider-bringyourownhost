@@ -1975,6 +1975,7 @@ webhooks:
           - UPDATE
         resources:
           - bootstrapkubeconfigs
+          - bootstrapkubeconfigs/status
     sideEffects: None
   - admissionReviewVersions:
       - v1
