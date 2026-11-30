@@ -37,10 +37,13 @@ var Sources = []Source{
 // fills .Release.Namespace when the chart is rendered.
 const ManagerNamespace = "byoh-system"
 
+// clusterRoleKind is the kind of a ClusterRole document.
+const clusterRoleKind = "ClusterRole"
+
 var (
 	rbacKinds = map[string]bool{
 		"Role":               true,
-		"ClusterRole":        true,
+		clusterRoleKind:      true,
 		"RoleBinding":        true,
 		"ClusterRoleBinding": true,
 	}

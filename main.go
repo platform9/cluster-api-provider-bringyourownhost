@@ -24,6 +24,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientset "k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	authorizationclient "k8s.io/client-go/kubernetes/typed/authorization/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -75,6 +76,10 @@ type controllerOptions struct {
 	// Nil disables the ByoAdmission controller, leaving CSRs to be approved
 	// manually.
 	csrClientSet clientset.Interface
+
+	// subjectAccessReviews is the client the BootstrapKubeconfig webhook uses to
+	// check whether a requester may reissue.
+	subjectAccessReviews authorizationclient.SubjectAccessReviewInterface
 
 	// bootstrapAPIServerURL, when set, is the apiserver URL written into every
 	// BootstrapKubeconfig that does not name one.
@@ -268,7 +273,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		return fmt.Errorf("create BootstrapKubeconfig controller: %w", err)
 	}
 
-	if err := (&infrastructurev1beta1.BootstrapKubeconfig{}).SetupWebhookWithManager(mgr); err != nil {
+	if err := (&infrastructurev1beta1.BootstrapKubeconfig{}).SetupWebhookWithManager(mgr, opts.subjectAccessReviews); err != nil {
 		return fmt.Errorf("create BootstrapKubeconfig webhook: %w", err)
 	}
 	//+kubebuilder:scaffold:builder
@@ -308,6 +313,7 @@ func main() {
 		customerFQDNLabel:              customerFQDNLabel,
 		tenantRevokedAnnotation:        tenantRevokedAnnotation,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
+		subjectAccessReviews:           clientset.NewForConfigOrDie(mgr.GetConfig()).AuthorizationV1().SubjectAccessReviews(),
 		// Set 'BYOH_SKIP_KERNEL_MODULE_CLEANUP=enable' to skip unloading overlay/br_netfilter kernel
 		// modules during uninstall. Real BYO hosts own their kernel and must unload these modules;
 		// e2e's containerized hosts share Docker's kernel, so unloading them there breaks Docker's
