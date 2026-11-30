@@ -102,7 +102,9 @@ rehomed. Don't move a namespace that has any.
 
 2. Create a `BootstrapKubeconfig` for each host in the new management cluster. Set `hostName` to
    the ByoHost name without its random suffix, so `w1` for `w1-b4jtc`. Set `apiserver` to an
-   address the host can reach.
+   address the host can reach. Set `reissueIdentity` to the `IDENTITY` of the ByoHost, from the
+   check before the move. Without it the approver denies the certificate request, because the
+   ByoHost already holds that identity.
 
    ```yaml
    apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
@@ -114,7 +116,21 @@ rehomed. Don't move a namespace that has any.
      hostName: w1
      apiserver: https://<new-management-cluster>:6443
      certificate-authority-data: <base64 CA of the new management cluster>
+     reissueIdentity: byoh:host:<namespace>:w1-b4jtc
    ```
+
+   Setting `reissueIdentity` needs the `reissue` verb on `bootstrapkubeconfigs` in the namespace.
+   Nothing binds it by default. Bind the `byoh-identity-reissuer` ClusterRole to the admin who
+   creates these objects, with a RoleBinding in the namespace:
+
+   ```shell
+   kubectl --kubeconfig new.kubeconfig create rolebinding byoh-identity-reissuer \
+     --clusterrole=byoh-identity-reissuer \
+     --user=<admin user> \
+     -n <namespace>
+   ```
+
+   The field cannot be changed after creation. The identity must be held by exactly one ByoHost.
 
 3. Save the generated kubeconfig and copy it to the host. You have 30 minutes to use it before it
    expires.

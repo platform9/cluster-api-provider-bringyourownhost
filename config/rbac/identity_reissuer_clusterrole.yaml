@@ -1,0 +1,14 @@
+# Lets a tenant ask for a host certificate identity to be issued again, by
+# setting spec.reissueIdentity on a BootstrapKubeconfig in its namespace.
+# Nothing binds this role. A RoleBinding in the tenant namespace grants it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: identity-reissuer
+rules:
+- apiGroups:
+  - infrastructure.cluster.x-k8s.io
+  resources:
+  - bootstrapkubeconfigs
+  verbs:
+  - reissue

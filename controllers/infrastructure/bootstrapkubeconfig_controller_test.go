@@ -146,7 +146,7 @@ func (h *bkHarness) credentialKubeconfig(t *testing.T) []byte {
 	return credential.Data["kubeconfig"]
 }
 
-func newBKObject(spec infrastructurev1beta1.BootstrapKubeconfigSpec, status *infrastructurev1beta1.BootstrapKubeconfigStatus) *infrastructurev1beta1.BootstrapKubeconfig {
+func newBKObject(spec infrastructurev1beta1.BootstrapKubeconfigSpec, status *infrastructurev1beta1.BootstrapKubeconfigStatus) *infrastructurev1beta1.BootstrapKubeconfig { //nolint:gocritic // Callers pass literals.
 	spec.HostName = "host-a"
 	return &infrastructurev1beta1.BootstrapKubeconfig{
 		ObjectMeta: metav1.ObjectMeta{
