@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -177,6 +178,12 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 		},
 	})
 
+	clients, err := kubernetes.NewForConfig(adminConfig)
+	require.NoError(t, err)
+
+	err = (&BootstrapKubeconfig{}).SetupWebhookWithManager(mgr, clients.AuthorizationV1().SubjectAccessReviews())
+	require.NoError(t, err)
+
 	go func() {
 		startErr := mgr.Start(t.Context())
 		assert.NoError(t, startErr)
@@ -212,9 +219,17 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 func newWebhookUserClient(t *testing.T, testEnv *envtest.Environment, testScheme *runtime.Scheme, userName string) client.Client {
 	t.Helper()
 
+	return newWebhookUserClientInGroups(t, testEnv, testScheme, userName, []string{"system:masters"})
+}
+
+// newWebhookUserClientInGroups returns a client that authenticates as userName
+// in groups. RBAC decides what the groups may do.
+func newWebhookUserClientInGroups(t *testing.T, testEnv *envtest.Environment, testScheme *runtime.Scheme, userName string, groups []string) client.Client {
+	t.Helper()
+
 	user, err := testEnv.AddUser(envtest.User{
 		Name:   userName,
-		Groups: []string{"system:masters"},
+		Groups: groups,
 	}, nil)
 	require.NoError(t, err)
 
