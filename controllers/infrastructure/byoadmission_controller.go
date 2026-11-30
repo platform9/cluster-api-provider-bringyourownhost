@@ -48,6 +48,11 @@ type ByoAdmissionReconciler struct {
 	// request may ask for in spec.expirationSeconds. It must be positive: the
 	// approver denies every request when it is not.
 	MaxCertificateLifetimeSeconds int32
+
+	// TenantRevokedAnnotation is the key of the Namespace annotation that
+	// marks a revoked tenant. Its value "false" grants, any other value
+	// revokes. When empty, the approver does not check the Namespace.
+	TenantRevokedAnnotation string
 }
 
 const (
@@ -471,9 +476,9 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 	}
 	issuer := &list.Items[0]
 
-	if requested.TenantNamespace != issuer.Namespace {
-		return nil, "", fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
-			tokenID, issuer.Namespace, requested.TenantNamespace)
+	err = r.checkTenant(ctx, tokenID, issuer.Namespace, requested.TenantNamespace)
+	if err != nil {
+		return nil, "", err
 	}
 
 	// Organizations become groups of the certificate, so the tenant comes from
@@ -500,6 +505,34 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 	}
 
 	return issuer, commonName, nil
+}
+
+// checkTenant returns an error when the tenant the request asks for is not the
+// namespace of the token's issuer, or when that namespace is marked as revoked.
+// A failed read of the Namespace also returns an error, so it never approves a
+// request for a revoked tenant.
+func (r *ByoAdmissionReconciler) checkTenant(ctx context.Context, tokenID, issuerNamespace, requestedTenant string) error {
+	if requestedTenant != issuerNamespace {
+		return fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
+			tokenID, issuerNamespace, requestedTenant)
+	}
+
+	if r.TenantRevokedAnnotation == "" {
+		return nil
+	}
+
+	namespace := &corev1.Namespace{}
+	err := r.APIReader.Get(ctx, client.ObjectKey{Name: issuerNamespace}, namespace)
+	if err != nil {
+		return fmt.Errorf("read namespace %q to check whether the tenant is revoked: %w", issuerNamespace, err)
+	}
+
+	value, revoked := namespace.Annotations[r.TenantRevokedAnnotation]
+	if revoked && value != "false" {
+		return fmt.Errorf("tenant %q is revoked: annotation %s is %q", issuerNamespace, r.TenantRevokedAnnotation, value)
+	}
+
+	return nil
 }
 
 // approvedCSR reports whether the approver already approved the request named
