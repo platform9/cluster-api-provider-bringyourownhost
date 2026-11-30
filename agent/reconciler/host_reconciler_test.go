@@ -153,3 +153,67 @@ func TestHostReconciler_InstallAnnotations(t *testing.T) {
 		})
 	}
 }
+
+func TestHostReconciler_BackfillsInstallAnnotations(t *testing.T) {
+	testCases := []struct {
+		name            string
+		hostName        string
+		attachedMachine string
+		wantAnnotations map[string]string
+	}{
+		{
+			name:            "attached host with true conditions",
+			hostName:        "backfill-attached",
+			attachedMachine: attachedMachine,
+			wantAnnotations: map[string]string{
+				infrastructurev1beta1.K8sInstalledForAnnotation:    attachedMachine,
+				infrastructurev1beta1.K8sBootstrappedForAnnotation: attachedMachine,
+			},
+		},
+		{
+			name:            "host without attached machine label",
+			hostName:        "backfill-unattached",
+			attachedMachine: "",
+			wantAnnotations: map[string]string{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cmdRunner := &cloudinitfakes.FakeICmdRunner{}
+			fileWriter := &cloudinitfakes.FakeIFileWriter{}
+			r := &reconciler.HostReconciler{
+				Client:         k8sClient,
+				CmdRunner:      cmdRunner,
+				FileWriter:     fileWriter,
+				TemplateParser: &cloudinitfakes.FakeITemplateParser{},
+				Recorder:       record.NewFakeRecorder(32),
+			}
+			key := newInstallReadyByoHost(t, tc.hostName)
+			updateByoHost(t, key, func(h *infrastructurev1beta1.ByoHost) {
+				if tc.attachedMachine != "" {
+					h.Labels = map[string]string{infrastructurev1beta1.AttachedByoMachineLabel: tc.attachedMachine}
+				}
+				conditions.MarkTrue(h, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+				conditions.MarkTrue(h, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+			})
+
+			_, err := r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			assert.Zero(t, cmdRunner.RunCmdCallCount())
+			assert.Zero(t, fileWriter.WriteToFileCallCount())
+			byoHost := getByoHost(t, key)
+			got := map[string]string{}
+			for _, k := range []string{
+				infrastructurev1beta1.K8sInstalledForAnnotation,
+				infrastructurev1beta1.K8sBootstrappedForAnnotation,
+			} {
+				if v, ok := byoHost.Annotations[k]; ok {
+					got[k] = v
+				}
+			}
+			assert.Equal(t, tc.wantAnnotations, got)
+		})
+	}
+}
