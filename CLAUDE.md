@@ -2,6 +2,23 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Skill Routing
+
+These skills live in `.claude/skills/` and are mandatory. Invoke the matching skill with the `Skill` tool
+before you write, edit or review code of that kind. This applies to every change, however small, and to
+subagents you dispatch.
+
+| When you touch | Invoke first |
+|---|---|
+| Go source (`*.go`), including generated-code markers and Go reviews | `go-programmer` |
+| Go tests (`*_test.go`), test fixtures, envtest, fake clients, mocks | `go-programmer`, then `go-unittest-writer` |
+| Bash scripts (`*.sh`, `*.bash`), including those under `hack/` and `scripts/` | `bash-programmer` |
+
+- A task that matches more than one row invokes every matching skill.
+- If you dispatch a subagent for code work, tell it which skill to invoke and require its report to state that it did.
+- State the skill you invoked and the conventions you applied in your report. A report without that is incomplete.
+- Skip a skill only if its guidance conflicts with the surrounding file's established convention. Name the conflict in your report.
+
 ## What This Project Does
 
 Cluster API Provider BYOH (BringYourOwnHost) is a Kubernetes infrastructure provider that lets operators declare, provision, and manage Kubernetes clusters on already-provisioned Linux hosts. It decouples node provisioning from host provisioning by running an agent daemon on each BYO host that registers with a management cluster.
