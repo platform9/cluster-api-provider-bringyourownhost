@@ -11,10 +11,11 @@ import (
 	"strings"
 
 	authorizationv1 "k8s.io/api/authorization/v1"
+	certv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -24,19 +25,18 @@ const (
 	managerContainerName = "manager"
 )
 
-// hostClient returns a client that the API server treats as the host with the certificate identity
-// commonName in the tenant namespace. The groups are the ones a host certificate carries once
-// authenticated, without the shared hosts group, so only what is granted to the tenant group and to
-// the user itself applies. Impersonation lets a spec ask the API server what a host may do without
-// the host's private key.
-func hostClient(adminConfig *rest.Config, commonName, namespace string) (*kubernetes.Clientset, error) {
-	config := rest.CopyConfig(adminConfig)
-	config.Impersonate = rest.ImpersonationConfig{
-		UserName: commonName,
-		Groups:   []string{"byoh:hosts:" + namespace, "system:authenticated"},
+// signedCertificate returns the certificate that the signer issued for the named request. It fails
+// until the signer has issued one.
+func signedCertificate(ctx context.Context, adminClient client.Client, csrName string) ([]byte, error) {
+	csr := &certv1.CertificateSigningRequest{}
+	if err := adminClient.Get(ctx, client.ObjectKey{Name: csrName}, csr); err != nil {
+		return nil, fmt.Errorf("get CSR %s: %w", csrName, err)
+	}
+	if len(csr.Status.Certificate) == 0 {
+		return nil, fmt.Errorf("CSR %s has no certificate yet", csrName)
 	}
 
-	return kubernetes.NewForConfig(config)
+	return csr.Status.Certificate, nil
 }
 
 // hostAllowed asks the API server whether the user of host may do what attrs describe.
