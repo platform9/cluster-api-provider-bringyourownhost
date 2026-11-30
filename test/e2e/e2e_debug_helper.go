@@ -13,7 +13,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/docker/docker/api/types"
+	"github.com/moby/moby/client"
 )
 
 const (
@@ -38,7 +38,7 @@ const drainTimeout = 5 * time.Second
 // func stop, which closes the stream and then waits until the copy has drained and the log file is
 // closed. The caller must not close either the stream or the file itself, instead it must invoke
 // stop(), optionally as a defer.
-func StreamDockerLog(stream types.HijackedResponse, outputFile string) (stop func()) {
+func StreamDockerLog(stream client.HijackedResponse, outputFile string) (stop func()) {
 	f, err := os.OpenFile(outputFile, os.O_CREATE|os.O_WRONLY, DefaultFileMode) // #nosec G304 -- e2e debug helper; callers always pass a fixed /tmp path owned by the test suite
 	if err != nil {
 		Showf("OpenFile %s failed, Get err %v", outputFile, err)

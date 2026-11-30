@@ -8,7 +8,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"sigs.k8s.io/cluster-api/util"
 )
 

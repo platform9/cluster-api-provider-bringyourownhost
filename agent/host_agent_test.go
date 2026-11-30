@@ -15,9 +15,8 @@ import (
 	"strings"
 	"time"
 
-	dockertypes "github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/jackpal/gateway"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -109,7 +108,7 @@ var _ = Describe("Agent", func() {
 			fakeDownloadPath = "fake-download-path"
 			runner           *e2e.ByoHostRunner
 			byoHostContainer *container.CreateResponse
-			output           dockertypes.HijackedResponse
+			output           client.HijackedResponse
 		)
 
 		BeforeEach(func(ctx SpecContext) {
@@ -130,7 +129,7 @@ var _ = Describe("Agent", func() {
 
 			// wait until the agent process starts inside the byoh host container
 			Eventually(func(ctx SpecContext) bool {
-				containerTop, _ := runner.DockerClient.ContainerTop(ctx, byoHostContainer.ID, []string{})
+				containerTop, _ := runner.DockerClient.ContainerTop(ctx, byoHostContainer.ID, client.ContainerTopOptions{})
 				for _, proc := range containerTop.Processes {
 					if strings.Contains(proc[len(containerTop.Titles)-1], "agent") {
 						return true
@@ -487,7 +486,7 @@ var _ = Describe("Agent", func() {
 			hostName         string
 			runner           *e2e.ByoHostRunner
 			byoHostContainer *container.CreateResponse
-			output           dockertypes.HijackedResponse
+			output           client.HijackedResponse
 		)
 
 		BeforeEach(func(ctx SpecContext) {
@@ -538,27 +537,27 @@ var _ = Describe("Agent", func() {
 			}, time.Second*2).Should(BeTrue())
 		})
 		It("should skip bootstrap kubeconfig flow if the ~/.byoh/config exists", func(ctx SpecContext) {
-			cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+			cli, err := client.New(client.FromEnv)
 			Expect(err).ShouldNot(HaveOccurred())
 			// create the directory to place the kubeconfig
-			execCommand, err := cli.ContainerExecCreate(ctx, byoHostContainer.ID, container.ExecOptions{
+			execCommand, err := cli.ExecCreate(ctx, byoHostContainer.ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"sh", "-c", "mkdir ${HOME}/.byoh"},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			err = cli.ContainerExecStart(ctx, execCommand.ID, container.ExecStartOptions{})
+			_, err = cli.ExecStart(ctx, execCommand.ID, client.ExecStartOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
 			// copy the kubeconfig
-			execCommand, err = cli.ContainerExecCreate(ctx, byoHostContainer.ID, container.ExecOptions{
+			execCommand, err = cli.ExecCreate(ctx, byoHostContainer.ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"sh", "-c", "cp /root/config ${HOME}/.byoh/"},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			err = cli.ContainerExecStart(ctx, execCommand.ID, container.ExecStartOptions{})
+			_, err = cli.ExecStart(ctx, execCommand.ID, client.ExecStartOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
 
 			// start agent
@@ -607,19 +606,19 @@ var _ = Describe("Agent", func() {
 			Expect(err).NotTo(HaveOccurred())
 			defer e2e.StreamDockerLog(output, agentLogFile)()
 			// exec in container to check the file
-			cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+			cli, err := client.New(client.FromEnv)
 			Expect(err).ShouldNot(HaveOccurred())
 			time.Sleep(4 * time.Second)
-			response, err := cli.ContainerExecCreate(ctx, byoHostContainer.ID, container.ExecOptions{
+			response, err := cli.ExecCreate(ctx, byoHostContainer.ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"cat", "/root/.byoh/" + registration.PrivateKeyFileName},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			result, err := cli.ContainerExecAttach(ctx, response.ID, container.ExecAttachOptions{})
+			result, err := cli.ExecAttach(ctx, response.ID, client.ExecAttachOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
-			defer e2e.StreamDockerLog(result, execLogFile)()
+			defer e2e.StreamDockerLog(result.HijackedResponse, execLogFile)()
 			Eventually(func() (done bool) {
 				_, err := os.Stat(execLogFile)
 				if err == nil {
@@ -690,19 +689,19 @@ kovW9X7Ook/tTW0HyX6D6HRciA==
 			_, err = clientSet.CertificatesV1().CertificateSigningRequests().UpdateStatus(ctx, byohCSR, metav1.UpdateOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
 
-			cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+			cli, err := client.New(client.FromEnv)
 			Expect(err).ShouldNot(HaveOccurred())
 			time.Sleep(2 * time.Second)
-			response, err := cli.ContainerExecCreate(ctx, byoHostContainer.ID, container.ExecOptions{
+			response, err := cli.ExecCreate(ctx, byoHostContainer.ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"cat", "/root/.byoh/config"},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			result, err := cli.ContainerExecAttach(ctx, response.ID, container.ExecAttachOptions{})
+			result, err := cli.ExecAttach(ctx, response.ID, client.ExecAttachOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
-			defer e2e.StreamDockerLog(result, execLogFile)()
+			defer e2e.StreamDockerLog(result.HijackedResponse, execLogFile)()
 			Eventually(func() (done bool) {
 				_, err := os.Stat(execLogFile)
 				if err == nil {

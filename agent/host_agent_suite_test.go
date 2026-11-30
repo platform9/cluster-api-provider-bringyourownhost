@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	dClient "github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	dClient "github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gexec"
@@ -118,7 +118,7 @@ var _ = BeforeSuite(func() {
 
 	clientSet = clientset.NewForConfigOrDie(cfg)
 
-	dockerClient, err = dClient.NewClientWithOpts(dClient.FromEnv, dClient.WithAPIVersionNegotiation())
+	dockerClient, err = dClient.New(dClient.FromEnv)
 	Expect(err).NotTo(HaveOccurred())
 
 	// The production build always uses CGO_ENABLED=0 because the agent must run
@@ -202,12 +202,12 @@ func setupTestInfra(ctx context.Context, hostName, kubeconfig string, namespace 
 func cleanup(ctx context.Context, byoHostContainer *container.CreateResponse, namespace *corev1.Namespace, agentLogFile string) {
 	// byoHostContainer is nil when BeforeEach failed before the container was created.
 	if byoHostContainer != nil {
-		err := dockerClient.ContainerStop(ctx, byoHostContainer.ID, container.StopOptions{})
+		_, err := dockerClient.ContainerStop(ctx, byoHostContainer.ID, dClient.ContainerStopOptions{})
 		Expect(err).NotTo(HaveOccurred())
 
 		// Force ensures removal succeeds even when a lingering exec attachment hasn't
 		// fully closed on the daemon side after ContainerStop.
-		err = dockerClient.ContainerRemove(ctx, byoHostContainer.ID, container.RemoveOptions{Force: true})
+		_, err = dockerClient.ContainerRemove(ctx, byoHostContainer.ID, dClient.ContainerRemoveOptions{Force: true})
 		Expect(err).NotTo(HaveOccurred())
 	}
 

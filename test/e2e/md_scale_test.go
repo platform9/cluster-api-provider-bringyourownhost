@@ -9,7 +9,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -40,7 +40,7 @@ var _ = Describe("When testing MachineDeployment scale out/in [MD-Scale]", func(
 	It("Should successfully scale a MachineDeployment up and down upon changes to the MachineDeployment replica count", func() {
 		clusterName := fmt.Sprintf("%s-%s", specName, util.RandomString(6))
 
-		dClient, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		dClient, err := client.New(client.FromEnv)
 		dockerClient = dClient
 		Expect(err).NotTo(HaveOccurred())
 

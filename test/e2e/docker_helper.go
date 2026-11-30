@@ -14,14 +14,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/archive"
-	"github.com/docker/docker/pkg/system"
 	"github.com/docker/go-units"
+	"github.com/moby/go-archive"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	ginkgo "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega" //nolint: staticcheck
 	"github.com/pkg/errors"
@@ -117,19 +114,21 @@ func copyToContainer(ctx context.Context, cli *client.Client, copyConfig cpConfi
 
 	// Prepare destination copy info by stat-ing the container path.
 	dstInfo := archive.CopyInfo{Path: dstPath}
-	dstStat, err := cli.ContainerStatPath(ctx, copyConfig.container, dstPath)
+	statRes, err := cli.ContainerStatPath(ctx, copyConfig.container, client.ContainerStatPathOptions{Path: dstPath})
+	dstStat := statRes.Stat
 
 	// If the destination is a symbolic link, we should evaluate it.
 	if err == nil && dstStat.Mode&os.ModeSymlink != 0 {
 		linkTarget := dstStat.LinkTarget
-		if !system.IsAbs(linkTarget) {
+		if !filepath.IsAbs(linkTarget) {
 			// Join with the parent directory.
 			dstParent, _ := archive.SplitPathDirEntry(dstPath)
 			linkTarget = filepath.Join(dstParent, linkTarget)
 		}
 
 		dstInfo.Path = linkTarget
-		dstStat, _ = cli.ContainerStatPath(ctx, copyConfig.container, linkTarget)
+		statRes, _ = cli.ContainerStatPath(ctx, copyConfig.container, client.ContainerStatPathOptions{Path: linkTarget})
+		dstStat = statRes.Stat
 	}
 
 	// Validate the destination path
@@ -195,23 +194,27 @@ func copyToContainer(ctx context.Context, cli *client.Client, copyConfig cpConfi
 	resolvedDstPath = dstDir
 	content = preparedArchive
 
-	options := container.CopyToContainerOptions{
+	options := client.CopyToContainerOptions{
+		DestinationPath:           resolvedDstPath,
+		Content:                   content,
 		AllowOverwriteDirWithFile: false,
 		CopyUIDGID:                copyConfig.copyUIDGID,
 	}
 
-	return cli.CopyToContainer(ctx, copyConfig.container, resolvedDstPath, content, options)
+	_, err = cli.CopyToContainer(ctx, copyConfig.container, options)
+	return err
 }
 
 func (r *ByoHostRunner) createDockerContainer() (container.CreateResponse, error) {
 	tmpfs := map[string]string{"/run": "", "/tmp": ""}
 
-	return r.DockerClient.ContainerCreate(r.Context,
-		&container.Config{Hostname: r.ByoHostName,
+	created, err := r.DockerClient.ContainerCreate(r.Context, client.ContainerCreateOptions{
+		Name: r.ByoHostName,
+		Config: &container.Config{Hostname: r.ByoHostName,
 			Image: kindImage,
 			Env:   r.Env,
 		},
-		&container.HostConfig{Privileged: true,
+		HostConfig: &container.HostConfig{Privileged: true,
 			SecurityOpt: []string{"seccomp=unconfined"},
 			Tmpfs:       tmpfs,
 			NetworkMode: container.NetworkMode(r.NetworkInterface),
@@ -228,8 +231,9 @@ func (r *ByoHostRunner) createDockerContainer() (container.CreateResponse, error
 				},
 			},
 		},
-		&network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{r.NetworkInterface: {}}},
-		nil, r.ByoHostName)
+		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{r.NetworkInterface: {}}},
+	})
+	return container.CreateResponse{ID: created.ID, Warnings: created.Warnings}, err
 }
 
 // raiseInotifyInstanceLimit bumps fs.inotify.max_user_instances inside the container.
@@ -240,7 +244,7 @@ func (r *ByoHostRunner) createDockerContainer() (container.CreateResponse, error
 // default of 128 instances, which makes containerd's CRI plugin fail to load ("too many open
 // files") and leaves kubeadm join stuck retrying against a dead CRI socket.
 func (r *ByoHostRunner) raiseInotifyInstanceLimit(containerID string) error {
-	execCommand, err := r.DockerClient.ContainerExecCreate(r.Context, containerID, container.ExecOptions{
+	execCommand, err := r.DockerClient.ExecCreate(r.Context, containerID, client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		Cmd:          []string{"sysctl", "-w", "fs.inotify.max_user_instances=8192"},
@@ -248,16 +252,18 @@ func (r *ByoHostRunner) raiseInotifyInstanceLimit(containerID string) error {
 	if err != nil {
 		return errors.Wrapf(err, "create exec for raising inotify instance limit in container %q", containerID)
 	}
-	return errors.Wrapf(r.DockerClient.ContainerExecStart(r.Context, execCommand.ID, container.ExecStartOptions{}),
+	_, err = r.DockerClient.ExecStart(r.Context, execCommand.ID, client.ExecStartOptions{})
+	return errors.Wrapf(err,
 		"raise inotify instance limit in container %q", containerID)
 }
 
-func (r *ByoHostRunner) copyKubeconfig(config cpConfig, listopt container.ListOptions) error {
+func (r *ByoHostRunner) copyKubeconfig(config cpConfig, listopt client.ContainerListOptions) error {
 	var kubeconfig []byte
 	if r.NetworkInterface == "host" {
 		listopt.Filters.Add("name", r.ByoHostName)
-		containers, err := r.DockerClient.ContainerList(r.Context, listopt)
+		listed, err := r.DockerClient.ContainerList(r.Context, listopt)
 		Expect(err).NotTo(HaveOccurred())
+		containers := listed.Items
 		Expect(len(containers)).To(Equal(1))
 
 		kubeconfig, err = os.ReadFile(r.KubeconfigFile)
@@ -271,28 +277,28 @@ func (r *ByoHostRunner) copyKubeconfig(config cpConfig, listopt container.ListOp
 		// kubeconfig placed in ~/.byoh/config
 		if r.CommandArgs["--bootstrap-kubeconfig"] == "" {
 			// get the $HOME env variable to set the destination path for kubeconfig
-			execCommand, err := r.DockerClient.ContainerExecCreate(r.Context, containers[0].ID, container.ExecOptions{
+			execCommand, err := r.DockerClient.ExecCreate(r.Context, containers[0].ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"sh", "-c", "echo ${HOME}"},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			resp, err := r.DockerClient.ContainerExecAttach(r.Context, execCommand.ID, container.ExecAttachOptions{})
+			resp, err := r.DockerClient.ExecAttach(r.Context, execCommand.ID, client.ExecAttachOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
 			defer resp.Close()
 			homeDir, err := resp.Reader.ReadString('\n')
 			Expect(err).ShouldNot(HaveOccurred())
 			homeDir = strings.TrimSuffix(homeDir, "\n")
 			// create the directory to place the kubeconfig
-			execCommand, err = r.DockerClient.ContainerExecCreate(r.Context, containers[0].ID, container.ExecOptions{
+			execCommand, err = r.DockerClient.ExecCreate(r.Context, containers[0].ID, client.ExecCreateOptions{
 				AttachStdin:  false,
 				AttachStdout: true,
 				AttachStderr: true,
 				Cmd:          []string{"sh", "-c", "mkdir ${HOME}/.byoh"},
 			})
 			Expect(err).ShouldNot(HaveOccurred())
-			err = r.DockerClient.ContainerExecStart(r.Context, execCommand.ID, container.ExecStartOptions{})
+			_, err = r.DockerClient.ExecStart(r.Context, execCommand.ID, client.ExecStartOptions{})
 			Expect(err).ShouldNot(HaveOccurred())
 
 			config.sourcePath = TempKubeconfigPath
@@ -304,16 +310,17 @@ func (r *ByoHostRunner) copyKubeconfig(config cpConfig, listopt container.ListOp
 		}
 	} else {
 		listopt.Filters.Add("name", r.clusterConName+"-control-plane")
-		containers, err := r.DockerClient.ContainerList(r.Context, listopt)
+		listed, err := r.DockerClient.ContainerList(r.Context, listopt)
 		Expect(err).NotTo(HaveOccurred())
+		containers := listed.Items
 		Expect(len(containers)).To(Equal(1))
-		profile, err := r.DockerClient.ContainerInspect(r.Context, containers[0].ID)
+		profile, err := r.DockerClient.ContainerInspect(r.Context, containers[0].ID, client.ContainerInspectOptions{})
 		Expect(err).NotTo(HaveOccurred())
 
 		kubeconfig := []byte(r.BootstrapKubeconfigData)
 
 		re := regexp.MustCompile("server:.*")
-		kubeconfig = re.ReplaceAll(kubeconfig, []byte("server: https://"+profile.NetworkSettings.Networks[r.NetworkInterface].IPAddress+":6443"))
+		kubeconfig = re.ReplaceAll(kubeconfig, []byte("server: https://"+profile.Container.NetworkSettings.Networks[r.NetworkInterface].IPAddress.String()+":6443"))
 		config.destPath = r.CommandArgs["--bootstrap-kubeconfig"]
 
 		bootstrapKubeconfigFileData, err := clientcmd.Load(kubeconfig)
@@ -344,7 +351,8 @@ func (r *ByoHostRunner) SetupByoDockerHost() (*container.CreateResponse, error) 
 	byohost, err = r.createDockerContainer()
 
 	Expect(err).NotTo(HaveOccurred())
-	Expect(r.DockerClient.ContainerStart(r.Context, byohost.ID, container.StartOptions{})).NotTo(HaveOccurred())
+	_, err = r.DockerClient.ContainerStart(r.Context, byohost.ID, client.ContainerStartOptions{})
+	Expect(err).NotTo(HaveOccurred())
 	Expect(r.raiseInotifyInstanceLimit(byohost.ID)).To(Succeed())
 
 	config := cpConfig{
@@ -354,31 +362,31 @@ func (r *ByoHostRunner) SetupByoDockerHost() (*container.CreateResponse, error) 
 	}
 	Expect(copyToContainer(r.Context, r.DockerClient, config)).NotTo(HaveOccurred())
 
-	listopt := container.ListOptions{}
-	listopt.Filters = filters.NewArgs()
+	listopt := client.ContainerListOptions{}
+	listopt.Filters = client.Filters{}
 
 	err = r.copyKubeconfig(config, listopt)
 	return &byohost, err
 }
 
 // ExecByoDockerHost runs the exec command in the byohost docker container
-func (r *ByoHostRunner) ExecByoDockerHost(byohost *container.CreateResponse) (types.HijackedResponse, string, error) {
+func (r *ByoHostRunner) ExecByoDockerHost(byohost *container.CreateResponse) (client.HijackedResponse, string, error) {
 	var cmdArgs []string
 	cmdArgs = append(cmdArgs, "./agent")
 	for flag, arg := range r.CommandArgs {
 		cmdArgs = append(cmdArgs, flag, arg)
 	}
-	rconfig := container.ExecOptions{
+	rconfig := client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		Cmd:          cmdArgs,
 	}
 
-	resp, err := r.DockerClient.ContainerExecCreate(r.Context, byohost.ID, rconfig)
+	resp, err := r.DockerClient.ExecCreate(r.Context, byohost.ID, rconfig)
 	Expect(err).NotTo(HaveOccurred())
 
-	output, err := r.DockerClient.ContainerExecAttach(r.Context, resp.ID, container.ExecAttachOptions{})
-	return output, byohost.ID, err
+	output, err := r.DockerClient.ExecAttach(r.Context, resp.ID, client.ExecAttachOptions{})
+	return output.HijackedResponse, byohost.ID, err
 }
 
 // controlPlaneEndpointIPBaseOctet is the lowest last-octet value handed out for a control-plane
@@ -404,13 +412,13 @@ func setControlPlaneIP(ctx context.Context, dockerClient *client.Client) {
 	if ok {
 		return
 	}
-	inspect, _ := dockerClient.NetworkInspect(ctx, "kind", network.InspectOptions{})
+	inspect, _ := dockerClient.NetworkInspect(ctx, "kind", client.NetworkInspectOptions{})
 
 	// kind networks may include IPv6 IPAM configs; find the first IPv4 subnet.
 	var ipv4Subnet string
-	for _, cfg := range inspect.IPAM.Config {
-		if strings.Contains(cfg.Subnet, ".") {
-			ipv4Subnet = cfg.Subnet
+	for _, cfg := range inspect.Network.IPAM.Config {
+		if cfg.Subnet.Addr().Is4() {
+			ipv4Subnet = cfg.Subnet.String()
 			break
 		}
 	}
