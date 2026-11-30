@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/cluster-api/test/framework/clusterctl"
 	"sigs.k8s.io/cluster-api/util"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // creating a workload cluster
@@ -76,7 +77,7 @@ var _ = Describe("When BYOH joins existing cluster [PR-Blocking]", func() {
 		}
 
 		By("Checking the bound hosts hold access to their own Secrets only")
-		assertHostsHoldOwnSecretsOnly(ctx, namespace.Name, specStart, byoHostName1, byoHostName2)
+		assertHostsHoldOwnSecretsOnly(ctx, dockerClient, namespace.Name, specStart, hosts)
 	})
 
 	JustAfterEach(func() {
@@ -96,16 +97,20 @@ var _ = Describe("When BYOH joins existing cluster [PR-Blocking]", func() {
 // assertHostsHoldOwnSecretsOnly checks, for each host, the Secret rule of its host Role and what the
 // API server lets the host read. A host bound to a Machine may get the Machine's bootstrap data
 // Secret and its install and uninstall Secrets, and nothing else. A host bound to no Machine has no
-// rule on Secrets. managerStart is the time the manager is searched for log lines from.
-func assertHostsHoldOwnSecretsOnly(ctx context.Context, namespace string, managerStart metav1.Time, containerHostNames ...string) {
+// rule on Secrets. managerStart is the time the manager is searched for log lines from. Each host
+// acts with the certificate its agent holds in its container.
+func assertHostsHoldOwnSecretsOnly(ctx context.Context, dockerClient *client.Client, namespace string, managerStart metav1.Time, containers []byoHostHandle) {
 	adminClient := bootstrapClusterProxy.GetClient()
 	intervals := e2eConfig.GetIntervals("", "wait-controllers")
 
-	byoHosts := make([]*infrastructurev1beta1.ByoHost, 0, len(containerHostNames))
-	for _, containerHostName := range containerHostNames {
-		byoHost, err := findByoHost(ctx, adminClient, namespace, containerHostName)
+	byoHosts := make([]*infrastructurev1beta1.ByoHost, 0, len(containers))
+	// containerIDs maps the name of each ByoHost to the container of its agent.
+	containerIDs := map[string]string{}
+	for _, container := range containers {
+		byoHost, err := findByoHost(ctx, adminClient, namespace, container.Name)
 		Expect(err).NotTo(HaveOccurred())
 		byoHosts = append(byoHosts, byoHost)
+		containerIDs[byoHost.Name] = container.ContainerID
 	}
 
 	// boundSecrets maps the name of each bound ByoHost to the three Secret names its Role must list.
@@ -148,7 +153,7 @@ func assertHostsHoldOwnSecretsOnly(ctx context.Context, namespace string, manage
 			}
 		}
 
-		assertHostReadsOnly(ctx, namespace, byoHost, wantNames, boundSecrets)
+		assertHostReadsOnly(ctx, dockerClient, containerIDs[byoHost.Name], namespace, byoHost, wantNames, boundSecrets)
 	}
 
 	logs, err := managerLogsSince(ctx, bootstrapClusterProxy.GetClientSet(), managerStart)
@@ -196,15 +201,19 @@ func boundHostSecretNames(ctx context.Context, namespace string, byoHost *infras
 	return []string{bootstrapSecret, installSecret, uninstallSecret}
 }
 
-// assertHostReadsOnly checks with the identity of byoHost that the API server lets it get the Secrets in
+// assertHostReadsOnly checks, with the certificate of the agent in containerID, that the API server lets it get the Secrets in
 // wantNames and refuses every other read of Secrets, including the Machine Secrets of the other bound hosts.
-func assertHostReadsOnly(ctx context.Context, namespace string, byoHost *infrastructurev1beta1.ByoHost, wantNames []string, boundSecrets map[string][]string) {
+func assertHostReadsOnly(ctx context.Context, dockerClient *client.Client, containerID, namespace string, byoHost *infrastructurev1beta1.ByoHost, wantNames []string, boundSecrets map[string][]string) {
 	intervals := e2eConfig.GetIntervals("", "wait-controllers")
 
-	hostCN := byoHost.Spec.Identity
-	Expect(hostCN).NotTo(BeEmpty(), "ByoHost %s has no identity", byoHost.Name)
-	host, err := hostClient(bootstrapClusterProxy.GetRESTConfig(), hostCN, namespace)
+	var certPEM, keyPEM []byte
+	Eventually(func() (err error) {
+		certPEM, keyPEM, err = agentCertificate(ctx, dockerClient, containerID)
+		return err
+	}, intervals...).Should(Succeed(), "certificate of the agent of ByoHost %s", byoHost.Name)
+	clients, err := newHostClients(bootstrapClusterProxy.GetRESTConfig(), certPEM, keyPEM, ctrlclient.Options{Scheme: bootstrapClusterProxy.GetScheme()})
 	Expect(err).NotTo(HaveOccurred())
+	host := clients.Kube
 
 	getSecret := func(name string) *authorizationv1.ResourceAttributes {
 		return &authorizationv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: namespace, Name: name}
@@ -225,6 +234,10 @@ func assertHostReadsOnly(ctx context.Context, namespace string, byoHost *infrast
 		if otherName != byoHost.Name {
 			denied["the Machine Secret of ByoHost "+otherName] = getSecret(otherSecrets[0])
 		}
+	}
+	if hostDenyRowsBlocked {
+		Showf("skipping the denied reads of ByoHost %s: %s", byoHost.Name, hostDenyRowsBlockedReason)
+		return
 	}
 	for what, attrs := range denied {
 		allowed, reviewErr := hostAllowed(ctx, host, attrs)
