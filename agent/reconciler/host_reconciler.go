@@ -92,6 +92,9 @@ func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctr
 		}
 	}()
 
+	restoreInstallConditions(byoHost)
+	backfillInstallAnnotations(byoHost)
+
 	// Check for host cleanup annotation
 	hostAnnotations := byoHost.GetAnnotations()
 	_, ok := hostAnnotations[infrastructurev1beta1.HostCleanupAnnotation]
@@ -123,10 +126,6 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 	logger = logger.WithValues("ByoHost", byoHost.Name)
 	logger.Info("reconcile normal")
 
-	// clusterctl move drops status, so restore the install conditions first
-	syncInstallAnnotations(byoHost)
-	defer syncInstallAnnotations(byoHost)
-
 	// NOTE: written using the agent's own (host) clock. The management
 	// controller no longer compares this directly against its own clock for
 	// liveness -- unsafe under host/management clock skew, see ADR 0001
@@ -147,13 +146,17 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 
 	if byoHost.Status.MachineRef == nil {
 		logger.Info("Machine ref not yet set")
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.WaitingForMachineRefReason, clusterv1.ConditionSeverityInfo, "")
+		if !conditions.IsTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded) {
+			conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.WaitingForMachineRefReason, clusterv1.ConditionSeverityInfo, "")
+		}
 		return ctrl.Result{}, nil
 	}
 
 	if byoHost.Spec.BootstrapSecret == nil {
 		logger.Info("BootstrapDataSecret not ready")
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.BootstrapDataSecretUnavailableReason, clusterv1.ConditionSeverityInfo, "")
+		if !conditions.IsTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded) {
+			conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.BootstrapDataSecretUnavailableReason, clusterv1.ConditionSeverityInfo, "")
+		}
 		return ctrl.Result{}, nil
 	}
 
@@ -172,7 +175,7 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 				return ctrl.Result{}, err
 			}
 			r.Recorder.Event(byoHost, corev1.EventTypeNormal, "InstallScriptExecutionSucceeded", "install script executed")
-			conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+			markInstallStep(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sInstalledForAnnotation)
 
 			// Stop here instead of reading BootstrapSecret and joining right away: install has no time bound, so the kubeadm join token it contains could be rotated while we wait. Requeue immediately (not tied to HeartbeatInterval) so the next reconcile reads it fresh right before joining, with nothing slow in between.
 			return ctrl.Result{Requeue: true}, nil
@@ -205,7 +208,7 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		}
 		logger.Info("k8s node successfully bootstrapped")
 		r.Recorder.Event(byoHost, corev1.EventTypeNormal, "BootstrapK8sNodeSucceeded", "k8s Node Bootstraped")
-		conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+		markInstallStep(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.K8sBootstrappedForAnnotation)
 	}
 
 	return ctrl.Result{}, nil
@@ -453,9 +456,6 @@ func (r *HostReconciler) hostCleanUp(ctx context.Context, byoHost *infrastructur
 	logger := ctrl.LoggerFrom(ctx)
 	logger.Info("cleaning up host")
 
-	// restore conditions after a move, otherwise kubeadm reset is skipped
-	syncInstallAnnotations(byoHost)
-
 	// Guard kubeadm reset behind the installation condition — only run if k8s was installed.
 	// MarkFalse immediately after reset so retries skip reset and only retry the uninstall script.
 	k8sComponentsInstallationSucceeded := conditions.Get(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
@@ -608,31 +608,50 @@ func (r *HostReconciler) removeAnnotations(ctx context.Context, byoHost *infrast
 	delete(byoHost.Annotations, infrastructurev1beta1.BundleLookupBaseRegistryAnnotation)
 }
 
-var installAnnotations = []struct {
-	condition  clusterv1.ConditionType
-	annotation string
-}{
-	{infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sInstalledForAnnotation},
-	{infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.K8sBootstrappedForAnnotation},
-}
-
-// syncInstallAnnotations copies true install conditions to annotations, and sets
-// them true again when the annotation matches the attached machine. Not only when
-// missing: right after a move the agent marks bootstrap false while machineRef is unset.
-func syncInstallAnnotations(byoHost *infrastructurev1beta1.ByoHost) {
+// restoreInstallConditions rebuilds the conditions clusterctl move drops from
+// the annotations it keeps. A matching annotation overrides a false condition,
+// which reconcileNormal sets while machineRef is unset.
+func restoreInstallConditions(byoHost *infrastructurev1beta1.ByoHost) {
 	machine := byoHost.Labels[infrastructurev1beta1.AttachedByoMachineLabel]
 	if machine == "" {
 		return
 	}
-	for _, a := range installAnnotations {
-		switch {
-		case conditions.IsTrue(byoHost, a.condition):
-			if byoHost.Annotations == nil {
-				byoHost.Annotations = map[string]string{}
-			}
-			byoHost.Annotations[a.annotation] = machine
-		case byoHost.Annotations[a.annotation] == machine:
-			conditions.MarkTrue(byoHost, a.condition)
-		}
+	if byoHost.Annotations[infrastructurev1beta1.K8sInstalledForAnnotation] == machine {
+		conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
 	}
+	if byoHost.Annotations[infrastructurev1beta1.K8sBootstrappedForAnnotation] == machine {
+		conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+	}
+}
+
+// backfillInstallAnnotations records an install condition that is already true
+// as an annotation, so a host installed by an older agent survives a move.
+func backfillInstallAnnotations(byoHost *infrastructurev1beta1.ByoHost) {
+	machine := byoHost.Labels[infrastructurev1beta1.AttachedByoMachineLabel]
+	if machine == "" {
+		return
+	}
+	if conditions.IsTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded) {
+		setAnnotation(byoHost, infrastructurev1beta1.K8sInstalledForAnnotation, machine)
+	}
+	if conditions.IsTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded) {
+		setAnnotation(byoHost, infrastructurev1beta1.K8sBootstrappedForAnnotation, machine)
+	}
+}
+
+// markInstallStep records the annotation with the condition, so a move can't lose it.
+func markInstallStep(byoHost *infrastructurev1beta1.ByoHost, condition clusterv1.ConditionType, annotation string) {
+	conditions.MarkTrue(byoHost, condition)
+	machine := byoHost.Labels[infrastructurev1beta1.AttachedByoMachineLabel]
+	if machine == "" {
+		return
+	}
+	setAnnotation(byoHost, annotation, machine)
+}
+
+func setAnnotation(byoHost *infrastructurev1beta1.ByoHost, key, value string) {
+	if byoHost.Annotations == nil {
+		byoHost.Annotations = map[string]string{}
+	}
+	byoHost.Annotations[key] = value
 }
