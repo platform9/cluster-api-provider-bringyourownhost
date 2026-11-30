@@ -122,7 +122,7 @@ var osReadFile = os.ReadFile
 // .ci/build-push-bundle.sh, which TestSupportedUbuntuVersionsMatchBundleScript enforces.
 // Onboarding a host outside this set succeeds but leaves it unable to install Kubernetes, so the
 // failure only surfaces much later, during cluster provisioning.
-var supportedUbuntuVersions = []string{"20.04", "22.04", "24.04"}
+var supportedUbuntuVersions = []string{"20.04", "22.04", "24.04", "26.04"}
 
 // osReleasePaths are searched in order. /usr/lib/os-release is the fallback for stateless
 // systems, matching agent/registration/host_registrar.go's getOperatingSystem.

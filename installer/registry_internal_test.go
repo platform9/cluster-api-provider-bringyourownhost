@@ -111,21 +111,29 @@ var _ = Describe("Byohost Installer Tests", func() {
 		It("Should match with the supported os and k8s versions", func() {
 			osFilters, osBundles := r.ListOS()
 			Expect(osFilters).To(ContainElements(
-				"Ubuntu_20.04.*_x86-64", "Ubuntu_22.04.*_x86-64", "Ubuntu_24.04.*_x86-64",
-				"Ubuntu_20.04.*_arm64", "Ubuntu_22.04.*_arm64", "Ubuntu_24.04.*_arm64",
+				"Ubuntu_20.04.*_x86-64", "Ubuntu_22.04.*_x86-64", "Ubuntu_24.04.*_x86-64", "Ubuntu_26.04.*_x86-64",
+				"Ubuntu_20.04.*_arm64", "Ubuntu_22.04.*_arm64", "Ubuntu_24.04.*_arm64", "Ubuntu_26.04.*_arm64",
 			))
-			Expect(osFilters).To(HaveLen(6))
+			Expect(osFilters).To(HaveLen(8))
 			Expect(osBundles).To(ContainElements(
-				"Ubuntu_20.04.1_x86-64", "Ubuntu_22.04_x86-64", "Ubuntu_24.04_x86-64",
-				"Ubuntu_20.04.1_arm64", "Ubuntu_22.04_arm64", "Ubuntu_24.04_arm64",
+				"Ubuntu_20.04.1_x86-64", "Ubuntu_22.04_x86-64", "Ubuntu_24.04_x86-64", "Ubuntu_26.04_x86-64",
+				"Ubuntu_20.04.1_arm64", "Ubuntu_22.04_arm64", "Ubuntu_24.04_arm64", "Ubuntu_26.04_arm64",
 			))
-			Expect(osBundles).To(HaveLen(6))
+			Expect(osBundles).To(HaveLen(8))
 
 			osBundleResult := r.ListK8s("Ubuntu_20.04.1_x86-64")
 			Expect(osBundleResult).To(ContainElements("v1.31.*"))
 			Expect(osBundleResult).To(HaveLen(1))
 
 			osBundleResult = r.ListK8s("Ubuntu_24.04_x86-64")
+			Expect(osBundleResult).To(ContainElements("v1.3*"))
+			Expect(osBundleResult).To(HaveLen(1))
+
+			osBundleResult = r.ListK8s("Ubuntu_26.04_x86-64")
+			Expect(osBundleResult).To(ContainElements("v1.3*"))
+			Expect(osBundleResult).To(HaveLen(1))
+
+			osBundleResult = r.ListK8s("Ubuntu_26.04_arm64")
 			Expect(osBundleResult).To(ContainElements("v1.3*"))
 			Expect(osBundleResult).To(HaveLen(1))
 		})

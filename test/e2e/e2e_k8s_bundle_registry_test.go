@@ -1,0 +1,112 @@
+// Copyright 2026 Platform9, Inc. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+// nolint: testpackage
+package e2e
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/platform9/cluster-api-provider-bringyourownhost/installer"
+)
+
+func TestResolveE2EUbuntuVersion(t *testing.T) {
+	testCases := []struct {
+		name      string
+		requested string
+		want      string
+		wantErr   string
+	}{
+		{name: "empty falls back to the default", requested: "", want: ubuntu22_04},
+		{name: ubuntu22_04, requested: ubuntu22_04, want: ubuntu22_04},
+		{name: ubuntu26_04, requested: ubuntu26_04, want: ubuntu26_04},
+		{name: "unsupported release is rejected", requested: "24.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
+		{name: "point release is rejected", requested: "26.04.1", wantErr: "unsupported E2E_UBUNTU_VERSION"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveE2EUbuntuVersion(tc.requested)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestE2EUbuntuVersionFromEnv(t *testing.T) {
+	t.Setenv(e2eUbuntuVersionEnvVar, "")
+	got, err := e2eUbuntuVersion()
+	require.NoError(t, err)
+	assert.Equal(t, defaultE2EUbuntuVersion, got)
+
+	t.Setenv(e2eUbuntuVersionEnvVar, ubuntu26_04)
+	got, err = e2eUbuntuVersion()
+	require.NoError(t, err)
+	assert.Equal(t, ubuntu26_04, got)
+
+	t.Setenv(e2eUbuntuVersionEnvVar, "bogus")
+	_, err = e2eUbuntuVersion()
+	require.Error(t, err)
+}
+
+func TestK8sBundleArchNames(t *testing.T) {
+	testCases := []struct {
+		name          string
+		goarch        string
+		ubuntuVersion string
+		wantArch      string
+		wantOSBundle  string
+		wantErr       string
+	}{
+		{name: "22.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu22_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},
+		{name: "22.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu22_04, wantArch: archARM64, wantOSBundle: "Ubuntu_22.04_arm64"},
+		{name: "26.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu26_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
+		{name: "26.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu26_04, wantArch: archARM64, wantOSBundle: "Ubuntu_26.04_arm64"},
+		{name: "empty version defaults to 22.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},
+		{name: "unsupported arch", goarch: "s390x", ubuntuVersion: ubuntu26_04, wantErr: "unsupported GOARCH"},
+		{name: "unsupported ubuntu", goarch: archAMD64, ubuntuVersion: "18.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			arch, osBundle, err := k8sBundleArchNames(tc.goarch, tc.ubuntuVersion)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantArch, arch)
+			assert.Equal(t, tc.wantOSBundle, osBundle)
+		})
+	}
+}
+
+// Every OS bundle name the e2e suite can build and tag must be what the installer's registry
+// resolves the e2e host's OS to, otherwise the host's installer would look for a different tag than
+// the one the suite pushed.
+func TestK8sBundleArchNamesMatchInstallerRegistry(t *testing.T) {
+	reg := installer.GetSupportedRegistry()
+	hostArchSuffix := map[string]string{archAMD64: "x86-64", archARM64: archARM64}
+
+	for _, ubuntuVersion := range supportedE2EUbuntuVersions {
+		for goarch, suffix := range hostArchSuffix {
+			t.Run(ubuntuVersion+"/"+goarch, func(t *testing.T) {
+				_, osBundle, err := k8sBundleArchNames(goarch, ubuntuVersion)
+				require.NoError(t, err)
+
+				// What the host agent derives from /etc/os-release for a point release of this series.
+				hostOS := "Ubuntu_" + ubuntuVersion + ".1_" + suffix
+				assert.Equal(t, osBundle, reg.ResolveOsToOsBundle(hostOS))
+			})
+		}
+	}
+}

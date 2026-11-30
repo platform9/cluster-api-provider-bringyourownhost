@@ -38,7 +38,7 @@ __BYOH__ is a Cluster API Infrastructure Provider for already-provisioned hosts 
 
 - Native Kubernetes manifests and API
 - Support for single and multi-node control plane clusters
-- Support already provisioned Linux VMs with Ubuntu 22.04 and 24.04
+- Support already provisioned Linux VMs with Ubuntu 22.04, 24.04 and 26.04
 
 ## Getting Started
 Check out the [getting_started](https://github.com/platform9/cluster-api-provider-bringyourownhost/blob/main/docs/getting_started.md) guide for launching a BYOH workload cluster
@@ -107,6 +107,7 @@ If someone wants to implement their own installer controller then they need to f
 | ------------------|---------------|:------------------------:|
 | Ubuntu 22.04.*    | amd64         |            ✓             |
 | Ubuntu 24.04.*    | amd64         |            ✓             |
+| Ubuntu 26.04.*    | amd64         |            ✓             |
 
 **NOTE:**  The '*' in OS means that all patches of that Ubuntu release are supported.
 

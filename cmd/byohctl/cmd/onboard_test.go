@@ -603,6 +603,16 @@ func TestCheckSupportedPlatform(t *testing.T) {
 			files: map[string]string{"/etc/os-release": ubuntuOSRelease("24.04")},
 		},
 		{
+			name:  "ubuntu 26.04",
+			files: map[string]string{"/etc/os-release": ubuntuOSRelease("26.04")},
+		},
+		{
+			name: "ubuntu 26.04 point release keeps a supported VERSION_ID",
+			files: map[string]string{
+				"/etc/os-release": "PRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\nID=ubuntu\nVERSION_ID=\"26.04\"\nVERSION_CODENAME=resolute\n",
+			},
+		},
+		{
 			name: "point release keeps a supported VERSION_ID",
 			files: map[string]string{
 				"/etc/os-release": "PRETTY_NAME=\"Ubuntu 22.04.5 LTS\"\nID=ubuntu\nVERSION_ID=\"22.04\"\n",
@@ -616,13 +626,13 @@ func TestCheckSupportedPlatform(t *testing.T) {
 			name:       "ubuntu too old",
 			files:      map[string]string{"/etc/os-release": ubuntuOSRelease("18.04")},
 			wantErr:    requireUnsupportedOS,
-			errPhrases: []string{"18.04", "20.04, 22.04, 24.04"},
+			errPhrases: []string{"18.04", "20.04, 22.04, 24.04, 26.04"},
 		},
 		{
 			name:       "ubuntu too new",
 			files:      map[string]string{"/etc/os-release": ubuntuOSRelease("25.04")},
 			wantErr:    requireUnsupportedOS,
-			errPhrases: []string{"25.04", "20.04, 22.04, 24.04"},
+			errPhrases: []string{"25.04", "20.04, 22.04, 24.04, 26.04"},
 		},
 		{
 			name: "non-ubuntu linux distro",
