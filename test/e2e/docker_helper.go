@@ -317,10 +317,14 @@ func (r *ByoHostRunner) copyKubeconfig(config cpConfig, listopt client.Container
 		profile, err := r.DockerClient.ContainerInspect(r.Context, containers[0].ID, client.ContainerInspectOptions{})
 		Expect(err).NotTo(HaveOccurred())
 
+		endpoint := profile.Container.NetworkSettings.Networks[r.NetworkInterface]
+		Expect(endpoint != nil && endpoint.IPAddress.IsValid()).To(BeTrue(),
+			"container %q has no IP address on network %q", containers[0].ID, r.NetworkInterface)
+
 		kubeconfig := []byte(r.BootstrapKubeconfigData)
 
 		re := regexp.MustCompile("server:.*")
-		kubeconfig = re.ReplaceAll(kubeconfig, []byte("server: https://"+profile.Container.NetworkSettings.Networks[r.NetworkInterface].IPAddress.String()+":6443"))
+		kubeconfig = re.ReplaceAll(kubeconfig, []byte("server: https://"+endpoint.IPAddress.String()+":6443"))
 		config.destPath = r.CommandArgs["--bootstrap-kubeconfig"]
 
 		bootstrapKubeconfigFileData, err := clientcmd.Load(kubeconfig)
