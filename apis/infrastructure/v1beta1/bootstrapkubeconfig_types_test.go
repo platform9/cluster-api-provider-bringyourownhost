@@ -114,3 +114,149 @@ func TestBootstrapKubeconfigSpec_Immutable(t *testing.T) {
 		})
 	}
 }
+
+func TestBootstrapKubeconfigSpec_ReissueIdentity(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hostName = "example-worker-1"
+		identity = "byoh:host:tenant-a:example-worker-1-a1b2c"
+	)
+
+	spec := func(reissueIdentity *string) map[string]any {
+		s := map[string]any{
+			"hostName":  hostName,
+			"createdBy": "admin@example.com",
+		}
+		if reissueIdentity != nil {
+			s["reissueIdentity"] = *reissueIdentity
+		}
+		return s
+	}
+	str := func(s string) *string { return &s }
+
+	const formatMessage = "reissueIdentity must be byoh:host:<tenant>:<hostName>-<suffix>"
+
+	formatCases := []struct {
+		name        string
+		identity    *string
+		wantMessage string
+	}{
+		{
+			name: "no reissue identity is allowed",
+		},
+		{
+			name:     "identity of this host is allowed",
+			identity: str(identity),
+		},
+		{
+			name:        "wrong prefix",
+			identity:    str("kubelet:host:tenant-a:example-worker-1-a1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "missing tenant segment",
+			identity:    str("byoh:host:example-worker-1-a1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "extra segment",
+			identity:    str("byoh:host:tenant-a:extra:example-worker-1-a1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "tenant that is not a DNS label",
+			identity:    str("byoh:host:Tenant_A:example-worker-1-a1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "suffix with an uppercase character",
+			identity:    str("byoh:host:tenant-a:example-worker-1-A1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "suffix of four characters",
+			identity:    str("byoh:host:tenant-a:example-worker-1-a1b2"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "suffix of six characters",
+			identity:    str("byoh:host:tenant-a:example-worker-1-a1b2c3"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "host part of another host",
+			identity:    str("byoh:host:tenant-a:example-worker-2-a1b2c"),
+			wantMessage: formatMessage,
+		},
+		{
+			name:        "host part that only starts with the host name",
+			identity:    str("byoh:host:tenant-a:example-worker-10-a1b2c"),
+			wantMessage: formatMessage,
+		},
+	}
+
+	validate := newBootstrapKubeconfigSpecValidator(t)
+
+	for _, tc := range formatCases {
+		t.Run("format/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			errs := validate(spec(tc.identity), nil)
+
+			if tc.wantMessage == "" {
+				assert.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			assert.Contains(t, errs[0].Error(), tc.wantMessage)
+		})
+	}
+
+	immutableCases := []struct {
+		name        string
+		oldIdentity *string
+		newIdentity *string
+		wantMessage string
+	}{
+		{
+			name:        "unchanged identity is allowed",
+			oldIdentity: str(identity),
+			newIdentity: str(identity),
+		},
+		{
+			name: "no identity before or after is allowed",
+		},
+		{
+			name:        "identity set after create is rejected",
+			newIdentity: str(identity),
+			wantMessage: "reissueIdentity is immutable",
+		},
+		{
+			name:        "removed identity is rejected",
+			oldIdentity: str(identity),
+			wantMessage: "reissueIdentity is immutable",
+		},
+		{
+			name:        "changed identity is rejected",
+			oldIdentity: str(identity),
+			newIdentity: str("byoh:host:tenant-a:example-worker-1-z9y8x"),
+			wantMessage: "reissueIdentity is immutable",
+		},
+	}
+
+	for _, tc := range immutableCases {
+		t.Run("immutable/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			errs := validate(spec(tc.newIdentity), spec(tc.oldIdentity))
+
+			if tc.wantMessage == "" {
+				assert.Empty(t, errs)
+				return
+			}
+			require.Len(t, errs, 1)
+			assert.Contains(t, errs[0].Error(), tc.wantMessage)
+		})
+	}
+}
