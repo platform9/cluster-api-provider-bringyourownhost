@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
@@ -305,4 +306,82 @@ func TestBootstrapKubeconfigValidator_ValidateCreate_Reissue(t *testing.T) {
 			assert.Equal(t, testRequester, reviews[0].Spec.User)
 		})
 	}
+}
+
+// TestBootstrapKubeconfigWebhook_statusWrites sends status writes through a
+// real API server. Every user is in system:masters, so only the webhook can
+// deny them.
+func TestBootstrapKubeconfigWebhook_statusWrites(t *testing.T) {
+	testEnv, testScheme := startByoHostWebhookEnv(t)
+
+	managerClient := newWebhookUserClient(t, testEnv, testScheme, kaapiManagerServiceAccount)
+	bootstrapKubeconfig := &BootstrapKubeconfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "worker-1",
+			Namespace: statusTenant,
+		},
+		Spec: BootstrapKubeconfigSpec{
+			HostName: "worker-1",
+		},
+	}
+	err := managerClient.Create(t.Context(), bootstrapKubeconfig)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name      string
+		userName  string
+		wantAllow bool
+	}{
+		{
+			name:      "kaapi manager",
+			userName:  kaapiManagerServiceAccount,
+			wantAllow: true,
+		},
+		{
+			name:      "byoh-system manager",
+			userName:  byohSystemManagerServiceAccount,
+			wantAllow: true,
+		},
+		{
+			name:      "tenant user",
+			userName:  "du:alice@example.com",
+			wantAllow: false,
+		},
+		{
+			name:      "admin",
+			userName:  "kubernetes-admin",
+			wantAllow: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			userClient := newWebhookUserClient(t, testEnv, testScheme, tc.userName)
+
+			current := &BootstrapKubeconfig{}
+			err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+			require.NoError(t, err)
+			current.Status.TokenID = "abcdef"
+			err = userClient.Status().Update(t.Context(), current)
+
+			if tc.wantAllow {
+				require.NoError(t, err)
+
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "cannot write the status of BootstrapKubeconfig")
+		})
+	}
+
+	t.Run("tenant user updates the object itself", func(t *testing.T) {
+		userClient := newWebhookUserClient(t, testEnv, testScheme, "du:alice@example.com")
+
+		current := &BootstrapKubeconfig{}
+		err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+		require.NoError(t, err)
+		current.Labels = map[string]string{"team": "a"}
+		err = userClient.Update(t.Context(), current)
+		require.NoError(t, err)
+	})
 }
