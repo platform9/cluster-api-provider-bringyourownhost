@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -40,7 +41,10 @@ func copyFileToContainer(ctx context.Context, containerID, localPath, containerP
 		return err
 	}
 
-	return dockerClient.CopyToContainer(ctx, containerID, "/", &buf, container.CopyToContainerOptions{})
+	if _, err := dockerClient.CopyToContainer(ctx, containerID, client.CopyToContainerOptions{DestinationPath: "/", Content: &buf}); err != nil {
+		return err
+	}
+	return nil
 }
 
 // execTimeout bounds a single command run in the container, so a hung command fails
@@ -51,12 +55,12 @@ func execInContainer(ctx context.Context, containerID string, cmd, env []string)
 	ctx, cancel := context.WithTimeout(ctx, execTimeout)
 	defer cancel()
 
-	created, err := dockerClient.ContainerExecCreate(ctx, containerID, container.ExecOptions{
+	created, err := dockerClient.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		Cmd:          cmd,
 		Env:          env,
 		AttachStdout: true,
 		AttachStderr: true,
-		Tty:          true,
+		TTY:          true,
 	})
 	if err != nil {
 		return "", 0, err
@@ -65,7 +69,7 @@ func execInContainer(ctx context.Context, containerID string, cmd, env []string)
 	// Tty must match the exec's own creation config: mismatched Tty here can
 	// leave the daemon multiplexing stdout/stderr with an 8-byte frame header
 	// per chunk instead of returning the raw stream, corrupting the output.
-	attached, err := dockerClient.ContainerExecAttach(ctx, created.ID, container.ExecAttachOptions{Tty: true})
+	attached, err := dockerClient.ExecAttach(ctx, created.ID, client.ExecAttachOptions{TTY: true})
 	if err != nil {
 		return "", 0, err
 	}
@@ -83,7 +87,7 @@ func execInContainer(ctx context.Context, containerID string, cmd, env []string)
 		return "", 0, err
 	}
 
-	inspected, err := dockerClient.ContainerExecInspect(ctx, created.ID)
+	inspected, err := dockerClient.ExecInspect(ctx, created.ID, client.ExecInspectOptions{})
 	if err != nil {
 		return string(outputBytes), 0, err
 	}
@@ -91,20 +95,21 @@ func execInContainer(ctx context.Context, containerID string, cmd, env []string)
 }
 
 func startPackagingContainer(ctx context.Context, image string) (containerID string, cleanup func()) {
-	created, err := dockerClient.ContainerCreate(ctx,
-		&container.Config{Image: image},
-		&container.HostConfig{
+	created, err := dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Config: &container.Config{Image: image},
+		HostConfig: &container.HostConfig{
 			Privileged: true,
 			Tmpfs:      map[string]string{"/run": "", "/run/lock": "", "/tmp": ""},
 		},
-		nil, nil, "")
+	})
 	Expect(err).NotTo(HaveOccurred())
 	containerID = created.ID
 	cleanup = func() {
-		_ = dockerClient.ContainerRemove(ctx, containerID, container.RemoveOptions{Force: true})
+		_, _ = dockerClient.ContainerRemove(ctx, containerID, client.ContainerRemoveOptions{Force: true})
 	}
 
-	Expect(dockerClient.ContainerStart(ctx, containerID, container.StartOptions{})).To(Succeed())
+	_, err = dockerClient.ContainerStart(ctx, containerID, client.ContainerStartOptions{})
+	Expect(err).To(Succeed())
 
 	By("waiting for systemd to come up")
 	Eventually(func() (string, error) {

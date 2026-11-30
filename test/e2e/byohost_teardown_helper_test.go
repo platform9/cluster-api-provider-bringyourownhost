@@ -8,8 +8,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/gomega"
 )
 
@@ -19,10 +18,10 @@ import (
 func teardownByoHosts(ctx context.Context, dockerClient *client.Client, hosts []byoHostHandle) {
 	for _, host := range hosts {
 		if dockerClient != nil {
-			err := dockerClient.ContainerStop(ctx, host.ContainerID, container.StopOptions{})
+			_, err := dockerClient.ContainerStop(ctx, host.ContainerID, client.ContainerStopOptions{})
 			Expect(err).NotTo(HaveOccurred())
 
-			err = dockerClient.ContainerRemove(ctx, host.ContainerID, container.RemoveOptions{})
+			_, err = dockerClient.ContainerRemove(ctx, host.ContainerID, client.ContainerRemoveOptions{})
 			Expect(err).NotTo(HaveOccurred())
 		}
 

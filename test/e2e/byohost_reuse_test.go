@@ -9,7 +9,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
@@ -45,7 +45,7 @@ var _ = Describe("When BYO Host rejoins the capacity pool [Reuse]", func() {
 	It("Should reuse the same BYO Host after it is reset", func() {
 		clusterName := fmt.Sprintf("%s-%s", specName, util.RandomString(6))
 
-		client, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		client, err := client.New(client.FromEnv)
 		Expect(err).NotTo(HaveOccurred())
 		setDockerClient(client)
 

@@ -9,9 +9,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
@@ -56,7 +55,7 @@ var _ = Describe("When a host onboards via byohctl using a bootstrap kubeconfig,
 		namespace, cancelWatches = setupSpecNamespace(ctx, specName, bootstrapClusterProxy, artifactFolder)
 
 		var err error
-		dockerClient, err = client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		dockerClient, err = client.New(client.FromEnv)
 		Expect(err).NotTo(HaveOccurred())
 
 		byoHostName = fmt.Sprintf("byohctl-host-%s", util.RandomString(6))
@@ -82,17 +81,18 @@ var _ = Describe("When a host onboards via byohctl using a bootstrap kubeconfig,
 		created, err := runner.createDockerContainer()
 		Expect(err).NotTo(HaveOccurred())
 		byohostContainer = &created
-		Expect(dockerClient.ContainerStart(ctx, byohostContainer.ID, container.StartOptions{})).To(Succeed())
+		_, err = dockerClient.ContainerStart(ctx, byohostContainer.ID, client.ContainerStartOptions{})
+		Expect(err).To(Succeed())
 		Expect(runner.raiseInotifyInstanceLimit(byohostContainer.ID)).To(Succeed())
 
 		By("Copying byohctl and a bootstrap kubeconfig into the host container")
 		binConfig := cpConfig{sourcePath: pathToByohctlBinary, destPath: byohctlContainerPath, container: byohostContainer.ID}
 		Expect(copyToContainer(ctx, dockerClient, binConfig)).To(Succeed())
-		listopt := container.ListOptions{Filters: filters.NewArgs()}
+		listopt := client.ContainerListOptions{Filters: client.Filters{}}
 		Expect(runner.copyKubeconfig(binConfig, listopt)).To(Succeed())
 
 		By("Running byohctl onboard --bootstrap-kubeconfig")
-		execResp, err := dockerClient.ContainerExecCreate(ctx, byohostContainer.ID, container.ExecOptions{
+		execResp, err := dockerClient.ExecCreate(ctx, byohostContainer.ID, client.ExecCreateOptions{
 			AttachStdout: true,
 			AttachStderr: true,
 			Env: []string{
@@ -107,9 +107,9 @@ var _ = Describe("When a host onboards via byohctl using a bootstrap kubeconfig,
 			},
 		})
 		Expect(err).NotTo(HaveOccurred())
-		output, err := dockerClient.ContainerExecAttach(ctx, execResp.ID, container.ExecAttachOptions{})
+		output, err := dockerClient.ExecAttach(ctx, execResp.ID, client.ExecAttachOptions{})
 		Expect(err).NotTo(HaveOccurred())
-		defer StreamDockerLog(output, agentLogFile)()
+		defer StreamDockerLog(output.HijackedResponse, agentLogFile)()
 
 		By("Checking the ByoHost comes up connected")
 		AssertByoHostConditionsTrue(ctx, bootstrapClusterProxy, namespace.Name, byoHostName, specName,
@@ -127,10 +127,10 @@ var _ = Describe("When a host onboards via byohctl using a bootstrap kubeconfig,
 		dumpSpecResourcesAndCleanup(ctx, specName, bootstrapClusterProxy, artifactFolder, namespace, cancelWatches, nil, e2eConfig.GetIntervals, skipCleanup)
 
 		if dockerClient != nil && byohostContainer != nil {
-			if err := dockerClient.ContainerStop(ctx, byohostContainer.ID, container.StopOptions{}); err != nil {
+			if _, err := dockerClient.ContainerStop(ctx, byohostContainer.ID, client.ContainerStopOptions{}); err != nil {
 				Showf("error stopping container %s: %v", byohostContainer.ID, err)
 			}
-			if err := dockerClient.ContainerRemove(ctx, byohostContainer.ID, container.RemoveOptions{}); err != nil {
+			if _, err := dockerClient.ContainerRemove(ctx, byohostContainer.ID, client.ContainerRemoveOptions{}); err != nil {
 				Showf("error removing container %s: %v", byohostContainer.ID, err)
 			}
 		}

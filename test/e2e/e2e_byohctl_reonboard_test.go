@@ -13,10 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	dockerclient "github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	dockerclient "github.com/moby/moby/client"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/registration"
@@ -74,7 +73,7 @@ var _ = Describe("When a host re-onboards via byohctl after a decommission [Byoh
 		namespace, cancelWatches = setupSpecNamespace(ctx, specName, bootstrapClusterProxy, artifactFolder)
 
 		var err error
-		dockerClient, err = dockerclient.NewClientWithOpts(dockerclient.FromEnv, dockerclient.WithAPIVersionNegotiation())
+		dockerClient, err = dockerclient.New(dockerclient.FromEnv)
 		Expect(err).NotTo(HaveOccurred())
 
 		hostName = fmt.Sprintf("example-worker-%s", util.RandomString(6))
@@ -103,7 +102,8 @@ var _ = Describe("When a host re-onboards via byohctl after a decommission [Byoh
 		created, err := runner.createDockerContainer()
 		Expect(err).NotTo(HaveOccurred())
 		byohostContainer = &created
-		Expect(dockerClient.ContainerStart(ctx, byohostContainer.ID, container.StartOptions{})).To(Succeed())
+		_, err = dockerClient.ContainerStart(ctx, byohostContainer.ID, dockerclient.ContainerStartOptions{})
+		Expect(err).To(Succeed())
 		Expect(runner.raiseInotifyInstanceLimit(byohostContainer.ID)).To(Succeed())
 
 		By("Copying byohctl into the host container")
@@ -111,7 +111,7 @@ var _ = Describe("When a host re-onboards via byohctl after a decommission [Byoh
 		Expect(copyToContainer(ctx, dockerClient, binConfig)).To(Succeed())
 
 		By("Onboarding the host with the first bootstrap kubeconfig")
-		Expect(runner.copyKubeconfig(binConfig, container.ListOptions{Filters: filters.NewArgs()})).To(Succeed())
+		Expect(runner.copyKubeconfig(binConfig, dockerclient.ContainerListOptions{Filters: dockerclient.Filters{}})).To(Succeed())
 		runByohctlOnboard(ctx, dockerClient, byohostContainer.ID, namespace.Name, logFile)
 
 		AssertByoHostConditionsTrue(ctx, bootstrapClusterProxy, namespace.Name, hostName, specName,
@@ -166,7 +166,7 @@ var _ = Describe("When a host re-onboards via byohctl after a decommission [Byoh
 		By("Onboarding the same host with a second bootstrap kubeconfig")
 		secondKubeconfig := generateBootstrapKubeconfig(ctx, bootstrapClusterProxy, clusterConName, namespace.Name, hostName)
 		runner.BootstrapKubeconfigData = secondKubeconfig
-		Expect(runner.copyKubeconfig(binConfig, container.ListOptions{Filters: filters.NewArgs()})).To(Succeed())
+		Expect(runner.copyKubeconfig(binConfig, dockerclient.ContainerListOptions{Filters: dockerclient.Filters{}})).To(Succeed())
 		runByohctlOnboard(ctx, dockerClient, byohostContainer.ID, namespace.Name, logFile)
 
 		AssertByoHostConditionsTrue(ctx, bootstrapClusterProxy, namespace.Name, hostName, specName,
@@ -193,10 +193,10 @@ var _ = Describe("When a host re-onboards via byohctl after a decommission [Byoh
 		dumpSpecResourcesAndCleanup(ctx, specName, bootstrapClusterProxy, artifactFolder, namespace, cancelWatches, nil, e2eConfig.GetIntervals, skipCleanup)
 
 		if dockerClient != nil && byohostContainer != nil {
-			if err := dockerClient.ContainerStop(ctx, byohostContainer.ID, container.StopOptions{}); err != nil {
+			if _, err := dockerClient.ContainerStop(ctx, byohostContainer.ID, dockerclient.ContainerStopOptions{}); err != nil {
 				Showf("error stopping container %s: %v", byohostContainer.ID, err)
 			}
-			if err := dockerClient.ContainerRemove(ctx, byohostContainer.ID, container.RemoveOptions{}); err != nil {
+			if _, err := dockerClient.ContainerRemove(ctx, byohostContainer.ID, dockerclient.ContainerRemoveOptions{}); err != nil {
 				Showf("error removing container %s: %v", byohostContainer.ID, err)
 			}
 		}
@@ -294,7 +294,7 @@ func execInContainer(ctx context.Context, dockerClient *dockerclient.Client, con
 // execInContainerWithEnv runs cmd in the container, waits for it to finish and returns its
 // stdout and stderr together with its exit code.
 func execInContainerWithEnv(ctx context.Context, dockerClient *dockerclient.Client, containerID string, env, cmd []string) (output string, exitCode int, err error) {
-	execResp, err := dockerClient.ContainerExecCreate(ctx, containerID, container.ExecOptions{
+	execResp, err := dockerClient.ExecCreate(ctx, containerID, dockerclient.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		Env:          env,
@@ -304,7 +304,7 @@ func execInContainerWithEnv(ctx context.Context, dockerClient *dockerclient.Clie
 		return "", 0, fmt.Errorf("create exec for %v: %w", cmd, err)
 	}
 
-	attached, err := dockerClient.ContainerExecAttach(ctx, execResp.ID, container.ExecAttachOptions{})
+	attached, err := dockerClient.ExecAttach(ctx, execResp.ID, dockerclient.ExecAttachOptions{})
 	if err != nil {
 		return "", 0, fmt.Errorf("attach to exec of %v: %w", cmd, err)
 	}
@@ -315,7 +315,7 @@ func execInContainerWithEnv(ctx context.Context, dockerClient *dockerclient.Clie
 		return "", 0, fmt.Errorf("read output of %v: %w", cmd, err)
 	}
 
-	inspect, err := dockerClient.ContainerExecInspect(ctx, execResp.ID)
+	inspect, err := dockerClient.ExecInspect(ctx, execResp.ID, dockerclient.ExecInspectOptions{})
 	if err != nil {
 		return "", 0, fmt.Errorf("inspect exec of %v: %w", cmd, err)
 	}

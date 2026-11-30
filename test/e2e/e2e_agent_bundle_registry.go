@@ -9,16 +9,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/go-connections/nat"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/gomega" //nolint: staticcheck
 )
 
@@ -99,14 +98,14 @@ func ensureLocalAgentBundleRegistry(ctx context.Context, dockerClient *client.Cl
 // kind, agent .deb and k8s installer bundle alike) -- a container already running from an earlier
 // call in this same suite run is left alone, so bundles pushed by that earlier call aren't lost.
 func startLocalBundleRegistry(ctx context.Context, dockerClient *client.Client, dockerNetwork string) error {
-	existing, err := dockerClient.ContainerInspect(ctx, localBundleRegistryContainerName)
+	existing, err := dockerClient.ContainerInspect(ctx, localBundleRegistryContainerName, client.ContainerInspectOptions{})
 	if err == nil {
-		if existing.State != nil && existing.State.Running {
+		if existing.Container.State != nil && existing.Container.State.Running {
 			return nil
 		}
 		// Exists but not running (e.g. left over from a prior interrupted run) -- remove it so
 		// ContainerCreate below doesn't fail on a name conflict.
-		if removeErr := dockerClient.ContainerRemove(ctx, localBundleRegistryContainerName, container.RemoveOptions{Force: true}); removeErr != nil {
+		if _, removeErr := dockerClient.ContainerRemove(ctx, localBundleRegistryContainerName, client.ContainerRemoveOptions{Force: true}); removeErr != nil {
 			return fmt.Errorf("failed to remove stale local bundle registry container: %w", removeErr)
 		}
 	}
@@ -114,7 +113,7 @@ func startLocalBundleRegistry(ctx context.Context, dockerClient *client.Client, 
 	// Unlike the docker CLI, the SDK's ContainerCreate doesn't auto-pull a missing image -- it
 	// just fails with "No such image". Pull explicitly first; the returned reader must be drained
 	// for the pull to actually complete before ContainerCreate runs.
-	pullReader, err := dockerClient.ImagePull(ctx, "registry:2", image.PullOptions{})
+	pullReader, err := dockerClient.ImagePull(ctx, "registry:2", client.ImagePullOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to pull registry:2: %w", err)
 	}
@@ -127,19 +126,20 @@ func startLocalBundleRegistry(ctx context.Context, dockerClient *client.Client, 
 		return fmt.Errorf("failed to pull registry:2: %w", closeErr)
 	}
 
-	created, err := dockerClient.ContainerCreate(ctx,
-		&container.Config{Image: "registry:2"},
-		&container.HostConfig{
-			PortBindings: nat.PortMap{
-				"5000/tcp": []nat.PortBinding{{HostIP: "127.0.0.1", HostPort: localBundleRegistryHostPort}},
+	created, err := dockerClient.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name:   localBundleRegistryContainerName,
+		Config: &container.Config{Image: "registry:2"},
+		HostConfig: &container.HostConfig{
+			PortBindings: network.PortMap{
+				network.MustParsePort("5000/tcp"): []network.PortBinding{{HostIP: netip.MustParseAddr("127.0.0.1"), HostPort: localBundleRegistryHostPort}},
 			},
 		},
-		&network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{dockerNetwork: {}}},
-		nil, localBundleRegistryContainerName)
+		NetworkingConfig: &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{dockerNetwork: {}}},
+	})
 	if err != nil {
 		return fmt.Errorf("failed to create local bundle registry container: %w", err)
 	}
-	if err := dockerClient.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+	if _, err := dockerClient.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("failed to start local bundle registry container: %w", err)
 	}
 	return nil

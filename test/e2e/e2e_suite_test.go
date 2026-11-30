@@ -18,8 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gexec"
@@ -272,7 +271,7 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	Expect(err).NotTo(HaveOccurred())
 
 	By("making an agent bundle reachable for the byohctl e2e spec, without quay.io")
-	dockerClientForRegistry, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	dockerClientForRegistry, err := client.New(client.FromEnv)
 	Expect(err).NotTo(HaveOccurred())
 	byohAgentBundleURLForContainers, err = ensureLocalAgentBundleRegistry(suiteCtx, dockerClientForRegistry, dockerNetworkInterfaceKind)
 	Expect(err).NotTo(HaveOccurred())
@@ -328,8 +327,8 @@ var _ = SynchronizedAfterSuite(func() {
 	}
 
 	if byohAgentBundleURLForContainers != "" || bundleRepoForContainers != "" {
-		if dockerClientForRegistry, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation()); err == nil {
-			_ = dockerClientForRegistry.ContainerRemove(suiteCtx, localBundleRegistryContainerName, container.RemoveOptions{Force: true})
+		if dockerClientForRegistry, err := client.New(client.FromEnv); err == nil {
+			_, _ = dockerClientForRegistry.ContainerRemove(suiteCtx, localBundleRegistryContainerName, client.ContainerRemoveOptions{Force: true})
 		}
 	}
 })

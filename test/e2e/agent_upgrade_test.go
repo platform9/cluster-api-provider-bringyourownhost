@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
@@ -47,7 +47,7 @@ var _ = Describe("When an agent upgrade rollout hits pre-existing unavailability
 	})
 
 	It("Should pause, not fail, on pre-existing unrelated unavailability, and resume once it clears", func() {
-		dc, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+		dc, err := client.New(client.FromEnv)
 		Expect(err).NotTo(HaveOccurred())
 		setDockerClient(dc)
 
@@ -153,7 +153,7 @@ var _ = Describe("When an agent upgrade rollout hits pre-existing unavailability
 // real self-upgrade exit this kill is never automatically recovered -- restartAgentProcess below
 // is what stands in for that recovery in this test.
 func killAgentProcess(ctx context.Context, dockerClient *client.Client, containerID string) error {
-	execCommand, err := dockerClient.ContainerExecCreate(ctx, containerID, container.ExecOptions{
+	execCommand, err := dockerClient.ExecCreate(ctx, containerID, client.ExecCreateOptions{
 		AttachStdout: true,
 		AttachStderr: true,
 		Cmd:          []string{"pkill", "-f", "./agent"},
@@ -161,7 +161,8 @@ func killAgentProcess(ctx context.Context, dockerClient *client.Client, containe
 	if err != nil {
 		return err
 	}
-	return dockerClient.ContainerExecStart(ctx, execCommand.ID, container.ExecStartOptions{})
+	_, err = dockerClient.ExecStart(ctx, execCommand.ID, client.ExecStartOptions{})
+	return err
 }
 
 // restartAgentProcess re-execs the agent binary inside containerID with the same flags

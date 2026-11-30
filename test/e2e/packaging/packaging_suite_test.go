@@ -10,7 +10,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -37,6 +37,6 @@ var _ = BeforeSuite(func() {
 	ctx = context.Background()
 
 	var err error
-	dockerClient, err = client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	dockerClient, err = client.New(client.FromEnv)
 	Expect(err).NotTo(HaveOccurred())
 })
