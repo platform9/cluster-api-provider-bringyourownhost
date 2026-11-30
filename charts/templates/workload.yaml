@@ -1467,12 +1467,23 @@ spec:
                   default: false
                   description: InsecureSkipTLSVerify skips the validity check for the server's certificate. This will make your HTTPS connections insecure.
                   type: boolean
+                reissueIdentity:
+                  description: |-
+                    ReissueIdentity is the identity, byoh:host:<tenant>:<hostName>-<suffix>,
+                    of a host that already holds it and asks for a new certificate. Setting
+                    it needs the reissue verb in the namespace, and it is immutable.
+                  maxLength: 320
+                  type: string
               required:
                 - hostName
               type: object
               x-kubernetes-validations:
                 - message: createdBy is immutable
                   rule: has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)
+                - message: reissueIdentity is immutable
+                  rule: has(self.reissueIdentity) == has(oldSelf.reissueIdentity) && (!has(self.reissueIdentity) || self.reissueIdentity == oldSelf.reissueIdentity)
+                - message: reissueIdentity must be byoh:host:<tenant>:<hostName>-<suffix>, with a suffix of 5 characters in [a-z0-9] and the hostName of this object
+                  rule: '!has(self.reissueIdentity) || (self.reissueIdentity.split('':'').size() == 4 && self.reissueIdentity.startsWith(''byoh:host:'') && self.reissueIdentity.split('':'')[2].matches(''^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'') && self.reissueIdentity.split('':'')[3].matches(''^[a-z0-9.-]*-[a-z0-9]{5}$'') && self.reissueIdentity.split('':'')[3].substring(0, self.reissueIdentity.split('':'')[3].size() - 6) == self.hostName)'
             status:
               description: BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
               properties:
@@ -1759,6 +1770,12 @@ rules:
       - patch
       - update
       - watch
+  - apiGroups:
+      - authorization.k8s.io
+    resources:
+      - subjectaccessreviews
+    verbs:
+      - create
   - apiGroups:
       - certificates.k8s.io
     resources:
@@ -2312,6 +2329,20 @@ spec:
   selector:
     cluster.x-k8s.io/provider: infrastructure-byoh
     control-plane: controller-manager
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    cluster.x-k8s.io/provider: infrastructure-byoh
+  name: byoh-identity-reissuer
+rules:
+  - apiGroups:
+      - infrastructure.cluster.x-k8s.io
+    resources:
+      - bootstrapkubeconfigs
+    verbs:
+      - reissue
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

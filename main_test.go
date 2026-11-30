@@ -143,8 +143,9 @@ func newTestManager(t *testing.T) ctrl.Manager {
 
 func testOptions() *controllerOptions {
 	return &controllerOptions{
-		heartbeatTimeout: DefaultHeartbeatTimeout,
-		csrClientSet:     fake.NewSimpleClientset(),
+		heartbeatTimeout:     DefaultHeartbeatTimeout,
+		csrClientSet:         fake.NewSimpleClientset(),
+		subjectAccessReviews: fake.NewSimpleClientset().AuthorizationV1().SubjectAccessReviews(),
 	}
 }
 
