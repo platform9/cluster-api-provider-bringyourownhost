@@ -1675,3 +1675,163 @@ func TestByoAdmissionReconciler_Reconcile_CredentialSecretDeleteFails(t *testing
 	require.Len(t, conditions, 1)
 	assert.False(t, credentialSecretExists(t, cl, issuerName))
 }
+
+// reissueByoHost returns a ByoHost that holds the identity.
+func reissueByoHost(name, hostIdentity string) *infrastructurev1beta1.ByoHost {
+	host := hostRBACByoHost(name)
+	host.Spec.Identity = hostIdentity
+
+	return host
+}
+
+// reissueIssuer returns an issuer of admissionHostName that sets reissueIdentity.
+func reissueIssuer(reissueIdentity string) *infrastructurev1beta1.BootstrapKubeconfig {
+	issuer := admissionIssuer("worker-1-reissue", admissionNamespace, admissionTokenID)
+	issuer.Spec.ReissueIdentity = reissueIdentity
+
+	return issuer
+}
+
+func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
+	const otherIdentity = "byoh:host:dg-d-default-service:worker-1-xyz99"
+
+	testCases := []struct {
+		name         string
+		objects      []client.Object
+		wantApproved bool
+		wantMessage  string
+	}{
+		{
+			name: "reissue of the identity of exactly one ByoHost",
+			objects: []client.Object{
+				reissueIssuer(admissionIdentity),
+				reissueByoHost("worker-1-a1b2c", admissionIdentity),
+			},
+			wantApproved: true,
+		},
+		{
+			name: "reissue while another approved BootstrapKubeconfig holds the identity",
+			objects: []client.Object{
+				reissueIssuer(admissionIdentity),
+				reissueByoHost("worker-1-a1b2c", admissionIdentity),
+				approvedIssuer("worker-1-first", "fedcba", "byoh-csr-first", admissionIdentity),
+			},
+			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by BootstrapKubeconfig "worker-1-first"`,
+		},
+		{
+			name: "reissue when no ByoHost holds the identity",
+			objects: []client.Object{
+				reissueIssuer(admissionIdentity),
+			},
+			wantMessage: `reissue of common name "byoh:host:dg-d-default-service:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 0`,
+		},
+		{
+			name: "reissue when two ByoHosts hold the identity",
+			objects: []client.Object{
+				reissueIssuer(admissionIdentity),
+				reissueByoHost("worker-1-a1b2c", admissionIdentity),
+				reissueByoHost("worker-1-copy", admissionIdentity),
+			},
+			wantMessage: `reissue of common name "byoh:host:dg-d-default-service:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 2`,
+		},
+		{
+			name: "identity held by a ByoHost without reissue identity",
+			objects: []client.Object{
+				admissionIssuer("worker-1-reissue", admissionNamespace, admissionTokenID),
+				reissueByoHost("worker-1-a1b2c", admissionIdentity),
+			},
+			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
+		},
+		{
+			name: "identity held by a ByoHost while the reissue identity is another one",
+			objects: []client.Object{
+				reissueIssuer(otherIdentity),
+				reissueByoHost("worker-1-a1b2c", admissionIdentity),
+			},
+			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			csr := admissionCSR(t, admissionUsername, admissionIdentity)
+
+			_, conditions, err := reconcileAdmission(t, csr, tc.objects, false)
+
+			require.NoError(t, err)
+			require.Len(t, conditions, 1)
+			if tc.wantApproved {
+				assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
+				return
+			}
+			assert.Equal(t, certv1.CertificateDenied, conditions[0].Type)
+			assert.Equal(t, tc.wantMessage, conditions[0].Message)
+		})
+	}
+}
+
+func TestAdmissionHostRBAC_ReissueKeepsRoleAfterIssuerDelete(t *testing.T) {
+	const byoHostName = "worker-1-a1b2c"
+
+	issuer := reissueIssuer(admissionIdentity)
+	byoHost := reissueByoHost(byoHostName, admissionIdentity)
+	cl := newAdmissionClient(t, &interceptor.Funcs{}, issuer, byoHost)
+	csr := admissionCSR(t, admissionUsername, admissionIdentity)
+
+	_, conditions, err := reconcileAdmissionWith(t, fake.NewSimpleClientset(csr), cl, csr.Name)
+	require.NoError(t, err)
+	require.Len(t, conditions, 1)
+	assert.Equal(t, certv1.CertificateApproved, conditions[0].Type)
+
+	wantOwners := []metav1.OwnerReference{
+		{
+			APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+			Kind:       "ByoHost",
+			Name:       byoHostName,
+			UID:        byoHost.UID,
+		},
+	}
+	key := client.ObjectKey{Namespace: admissionNamespace, Name: hostRBACName}
+	role := &rbacv1.Role{}
+	err = cl.Get(t.Context(), key, role)
+	require.NoError(t, err)
+	assert.Equal(t, wantOwners, role.OwnerReferences, "no BootstrapKubeconfig owner, so deleting the issuer cannot delete the Role")
+	binding := &rbacv1.RoleBinding{}
+	err = cl.Get(t.Context(), key, binding)
+	require.NoError(t, err)
+	assert.Equal(t, wantOwners, binding.OwnerReferences)
+
+	err = cl.Delete(t.Context(), issuer)
+	require.NoError(t, err)
+
+	reconciler := &controllers.HostRBACReconciler{Client: cl, APIReader: cl}
+	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: admissionNamespace, Name: byoHostName}}
+	_, err = reconciler.Reconcile(t.Context(), req)
+	require.NoError(t, err)
+
+	kept := &rbacv1.Role{}
+	err = cl.Get(t.Context(), key, kept)
+	require.NoError(t, err)
+	assert.Equal(t, wantOwners, kept.OwnerReferences)
+	err = cl.Get(t.Context(), key, &rbacv1.RoleBinding{})
+	require.NoError(t, err)
+}
+
+func TestAdmissionHostRBAC_ByoHostLookupFails(t *testing.T) {
+	funcs := interceptor.Funcs{
+		Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, isHost := obj.(*infrastructurev1beta1.ByoHost); isHost {
+				return errors.New("api server unavailable")
+			}
+
+			return cl.Get(ctx, key, obj, opts...)
+		},
+	}
+	cl := newAdmissionClient(t, &funcs, admissionIssuer("worker-1-a1b2c", admissionNamespace, admissionTokenID))
+	csr := admissionCSR(t, admissionUsername, admissionIdentity)
+
+	_, conditions, err := reconcileAdmissionWith(t, fake.NewSimpleClientset(csr), cl, csr.Name)
+
+	require.Error(t, err)
+	assert.Empty(t, conditions, "no approval without the Role")
+}
