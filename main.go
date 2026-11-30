@@ -55,8 +55,9 @@ var (
 	byohostAgentHeartbeatTimeout time.Duration
 	bootstrapAPIServerURL        string
 	customerFQDNLabel            string
+	tenantRevokedAnnotation      string
 	bootstrapAPIServerHostTmpl   string
-	maxCertificateLifetimeSecs   int32 = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
+	maxCertificateLifetimeSecs   int = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
 )
 
 // defaultBootstrapAPIServerHostTemplate is the apiserver host template used
@@ -83,9 +84,13 @@ type controllerOptions struct {
 	// customer FQDN. When empty, no apiserver URL is derived.
 	customerFQDNLabel string
 
+	// tenantRevokedAnnotation is the key of the Namespace annotation that
+	// marks a revoked tenant. When empty, the approver does not check it.
+	tenantRevokedAnnotation string
+
 	// maxCertificateLifetimeSeconds is the longest certificate lifetime the
 	// CSR approver accepts.
-	maxCertificateLifetimeSeconds int32
+	maxCertificateLifetimeSeconds int
 
 	// bootstrapAPIServerHostTemplate is the host of the apiserver URL derived
 	// for a BootstrapKubeconfig, with {customerFqdn} standing for the customer
@@ -103,18 +108,21 @@ func validateBootstrapAPIServerHostTemplate(template string) error {
 	return nil
 }
 
-// parseCertificateLifetimeSeconds parses a lifetime in seconds. The approver
-// compares it with the int32 spec.expirationSeconds, so the value must fit
-// an int32 and be positive.
-func parseCertificateLifetimeSeconds(value string) (int32, error) {
-	seconds, err := strconv.ParseInt(value, 10, 32)
+// parseCertificateLifetimeSeconds sets maxCertificateLifetimeSecs from the
+// value of --max-certificate-lifetime-seconds. The value must be a positive
+// number of seconds.
+func parseCertificateLifetimeSeconds(value string) error {
+	seconds, err := strconv.Atoi(value)
 	if err != nil {
-		return 0, fmt.Errorf("parse %q as an int32 number of seconds: %w", value, err)
+		return fmt.Errorf("parse %q as a number of seconds: %w", value, err)
 	}
 	if seconds < 1 {
-		return 0, fmt.Errorf("value %d must be at least 1", seconds)
+		return fmt.Errorf("value %d must be at least 1", seconds)
 	}
-	return int32(seconds), nil
+
+	maxCertificateLifetimeSecs = seconds
+
+	return nil
 }
 
 func init() {
@@ -140,18 +148,13 @@ func setFlags() {
 		"The apiserver URL written into every BootstrapKubeconfig that does not name one. When empty, the URL is derived from the customer FQDN label of the namespace, if --customer-fqdn-label is set.")
 	flag.StringVar(&customerFQDNLabel, "customer-fqdn-label", "",
 		"The key of the Namespace label that holds the customer FQDN, used to derive the apiserver URL. When empty, no URL is derived.")
+	flag.StringVar(&tenantRevokedAnnotation, "tenant-revoked-annotation", "",
+		"The key of the Namespace annotation that marks a tenant as revoked. The CSR approver denies requests of a revoked tenant, and of a tenant whose Namespace it cannot read. The value \"false\" grants. When empty, the Namespace is not checked.")
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
 	flag.Func("max-certificate-lifetime-seconds",
-		"The longest certificate lifetime in seconds the CSR approver accepts, from 1 to 2147483647. Defaults to one year. Raise it together with the host agent's --certExpiryDuration.",
-		func(value string) error {
-			seconds, err := parseCertificateLifetimeSeconds(value)
-			if err != nil {
-				return err
-			}
-			maxCertificateLifetimeSecs = seconds
-			return nil
-		})
+		"The longest certificate lifetime in seconds the CSR approver accepts, at least 1. Defaults to one year. Raise it together with the host agent's --certExpiryDuration.",
+		parseCertificateLifetimeSeconds)
 	flag.Parse()
 }
 
@@ -221,6 +224,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 			APIReader: mgr.GetAPIReader(),
 
 			MaxCertificateLifetimeSeconds: opts.maxCertificateLifetimeSeconds,
+			TenantRevokedAnnotation:       opts.tenantRevokedAnnotation,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
 		}
@@ -293,6 +297,7 @@ func main() {
 		maxCertificateLifetimeSeconds:  maxCertificateLifetimeSecs,
 		bootstrapAPIServerURL:          bootstrapAPIServerURL,
 		customerFQDNLabel:              customerFQDNLabel,
+		tenantRevokedAnnotation:        tenantRevokedAnnotation,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
 		// Set 'BYOH_SKIP_KERNEL_MODULE_CLEANUP=enable' to skip unloading overlay/br_netfilter kernel
 		// modules during uninstall. Real BYO hosts own their kernel and must unload these modules;
