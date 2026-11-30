@@ -1,4 +1,5 @@
 // Copyright 2022 VMware, Inc. All Rights Reserved.
+// Copyright 2026 Platform9, Inc. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
 package installer
@@ -73,7 +74,9 @@ func NewInstaller(ctx context.Context, osDist, arch, k8sVersion string, download
 	var installer K8sInstaller
 	var err error
 
-	if strings.Contains(osbundle, "Ubuntu_24.04") {
+	if strings.Contains(osbundle, "Ubuntu_26.04") {
+		installer, err = algo.NewUbuntu26_04Installer(ctx, arch, addrs, skipKernelModuleCleanup)
+	} else if strings.Contains(osbundle, "Ubuntu_24.04") {
 		installer, err = algo.NewUbuntu24_04Installer(ctx, arch, addrs, skipKernelModuleCleanup)
 	} else if strings.Contains(osbundle, "Ubuntu_22.04") {
 		installer, err = algo.NewUbuntu22_04Installer(ctx, arch, addrs, skipKernelModuleCleanup)

@@ -25,9 +25,19 @@ const (
 	// point straight at a real registry, mirroring byohAgentBundleURLEnvVar's escape hatch.
 	bundleRepoOverrideEnvVar = "BUNDLE_REPO_OVERRIDE"
 
-	// k8sBundleUbuntuVersion matches test/e2e/BYOHDockerFile's `FROM ubuntu:22.04` -- the actual OS
-	// of the e2e BYO host image, not a general-purpose parameter.
-	k8sBundleUbuntuVersion = "22.04"
+	// e2eUbuntuVersionEnvVar selects the Ubuntu release of the e2e BYO host image
+	// (test/e2e/BYOHDockerFile, built with BASE_IMAGE=ubuntu:$E2E_UBUNTU_VERSION by
+	// `make prepare-byoh-docker-host-image`) and therefore the OS bundle the k8s bundle is built and
+	// tagged for. Unset means defaultE2EUbuntuVersion; Ubuntu 26.04 is opt-in.
+	e2eUbuntuVersionEnvVar = "E2E_UBUNTU_VERSION"
+	// defaultE2EUbuntuVersion is the Ubuntu release the e2e suite runs on unless E2E_UBUNTU_VERSION
+	// says otherwise; it must match the Makefile's E2E_UBUNTU_VERSION default.
+	defaultE2EUbuntuVersion = ubuntu22_04
+	ubuntu22_04             = "22.04"
+	ubuntu26_04             = "26.04"
+
+	archAMD64 = "amd64"
+	archARM64 = "arm64"
 	// k8sBundleContainerdVersion is independent of the requested Kubernetes version -- see
 	// installer/bundle_builder/ingredients/deb/download.sh.
 	k8sBundleContainerdVersion = "1.7.26"
@@ -74,7 +84,12 @@ func ensureLocalK8sBundleRegistry(ctx context.Context, dockerClient *client.Clie
 		return "", false, err
 	}
 
-	debianArch, osBundle, err := k8sBundleArchNames(runtime.GOARCH)
+	ubuntuVersion, err := e2eUbuntuVersion()
+	if err != nil {
+		return "", false, err
+	}
+
+	debianArch, osBundle, err := k8sBundleArchNames(runtime.GOARCH, ubuntuVersion)
 	if err != nil {
 		return "", false, err
 	}
@@ -85,7 +100,7 @@ func ensureLocalK8sBundleRegistry(ctx context.Context, dockerClient *client.Clie
 
 	hostAddr := "localhost:" + localBundleRegistryHostPort
 	for _, k8sVersion := range dedupeStrings(k8sVersions) {
-		if err := buildAndPushK8sBundle(ctx, repoRoot, imgpkgPath, debianArch, osBundle, hostAddr, k8sVersion); err != nil {
+		if err := buildAndPushK8sBundle(ctx, repoRoot, imgpkgPath, debianArch, ubuntuVersion, osBundle, hostAddr, k8sVersion); err != nil {
 			return "", false, err
 		}
 	}
@@ -94,8 +109,8 @@ func ensureLocalK8sBundleRegistry(ctx context.Context, dockerClient *client.Clie
 }
 
 // buildAndPushK8sBundle builds one Kubernetes version's bundle and pushes it to hostAddr.
-func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch, osBundle, hostAddr, k8sVersion string) error {
-	bundleDir, err := buildK8sBundle(ctx, repoRoot, debianArch, k8sVersion)
+func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch, ubuntuVersion, osBundle, hostAddr, k8sVersion string) error {
+	bundleDir, err := buildK8sBundle(ctx, repoRoot, debianArch, ubuntuVersion, k8sVersion)
 	if err != nil {
 		return err
 	}
@@ -123,17 +138,47 @@ func dedupeStrings(values []string) []string {
 	return out
 }
 
-// k8sBundleArchNames maps a Go GOARCH to the Debian architecture name (for apt/containerd
-// downloads) and the OS-bundle name installer/registry.go's GetSupportedRegistry() resolves BYO
-// hosts to (for the imgpkg tag). Only the two architectures registry.go actually wires up for
-// Ubuntu 22.04 are supported -- see its AddOsFilter/AddBundleInstaller calls for
-// Ubuntu_22.04_x86-64 and Ubuntu_22.04_arm64.
-func k8sBundleArchNames(goarch string) (debianArch, osBundle string, err error) {
+// supportedE2EUbuntuVersions lists the Ubuntu releases the e2e BYO host image can be built for.
+// Each needs matching AddOsFilter/AddBundleInstaller wiring in installer/registry.go's
+// GetSupportedRegistry() and a case arm in .ci/build-push-bundle.sh.
+var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu26_04}
+
+// e2eUbuntuVersion returns the Ubuntu release of the e2e BYO host image: E2E_UBUNTU_VERSION if
+// set, else defaultE2EUbuntuVersion. An unsupported value is an error rather than a silent
+// fallback, so a typo can't quietly run the 22.04 suite while claiming to cover another release.
+func e2eUbuntuVersion() (string, error) {
+	return resolveE2EUbuntuVersion(os.Getenv(e2eUbuntuVersionEnvVar))
+}
+
+// resolveE2EUbuntuVersion validates a requested Ubuntu release, treating "" as the default.
+func resolveE2EUbuntuVersion(requested string) (string, error) {
+	if requested == "" {
+		return defaultE2EUbuntuVersion, nil
+	}
+	for _, supported := range supportedE2EUbuntuVersions {
+		if requested == supported {
+			return requested, nil
+		}
+	}
+	return "", fmt.Errorf("unsupported %s %q: supported Ubuntu versions are %s",
+		e2eUbuntuVersionEnvVar, requested, strings.Join(supportedE2EUbuntuVersions, ", "))
+}
+
+// k8sBundleArchNames maps a Go GOARCH and Ubuntu release (e.g. "22.04", "26.04") to the Debian
+// architecture name (for apt/containerd downloads) and the OS-bundle name
+// installer/registry.go's GetSupportedRegistry() resolves BYO hosts to (for the imgpkg tag), e.g.
+// Ubuntu_26.04_x86-64 or Ubuntu_26.04_arm64. Only the two architectures registry.go wires up for
+// each supported Ubuntu release are supported.
+func k8sBundleArchNames(goarch, ubuntuVersion string) (debianArch, osBundle string, err error) {
+	version, err := resolveE2EUbuntuVersion(ubuntuVersion)
+	if err != nil {
+		return "", "", err
+	}
 	switch goarch {
-	case "arm64":
-		return "arm64", "Ubuntu_22.04_arm64", nil
-	case "amd64":
-		return "amd64", "Ubuntu_22.04_x86-64", nil
+	case archARM64:
+		return archARM64, "Ubuntu_" + version + "_arm64", nil
+	case archAMD64:
+		return archAMD64, "Ubuntu_" + version + "_x86-64", nil
 	default:
 		return "", "", fmt.Errorf("unsupported GOARCH %q for local k8s bundle build", goarch)
 	}
@@ -156,7 +201,7 @@ func k8sMajorMinor(k8sVersion string) (string, error) {
 // The Debian package revision suffix ("-1.1") below was verified against pkgs.k8s.io's actual
 // v1.31 apt repo contents at implementation time -- it's a packaging detail, not something
 // derivable from k8sVersion, and isn't guaranteed to hold for other minor versions.
-func buildK8sBundle(ctx context.Context, repoRoot, debianArch, k8sVersion string) (string, error) {
+func buildK8sBundle(ctx context.Context, repoRoot, debianArch, ubuntuVersion, k8sVersion string) (string, error) {
 	majorMinor, err := k8sMajorMinor(k8sVersion)
 	if err != nil {
 		return "", err
@@ -183,7 +228,7 @@ func buildK8sBundle(ctx context.Context, repoRoot, debianArch, k8sVersion string
 		"-e", "KUBERNETES_MAJOR_VERSION="+majorMinor,
 		"-e", "CRITOOL_VERSION="+critoolVersion,
 		"-e", "ARCH="+debianArch,
-		"-e", "UBUNTU_VERSION="+k8sBundleUbuntuVersion,
+		"-e", "UBUNTU_VERSION="+ubuntuVersion,
 		k8sBundleBuilderImageTag,
 	)
 	if output, runErr := runCmd.CombinedOutput(); runErr != nil {

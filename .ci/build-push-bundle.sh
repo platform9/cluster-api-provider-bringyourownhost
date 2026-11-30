@@ -44,9 +44,12 @@ case "$UBUNTU_VERSION" in
     "24.04")
         BUNDLE_NAME="byoh-bundle-ubuntu_24.04_x86-64_k8s"
         ;;
+    "26.04")
+        BUNDLE_NAME="byoh-bundle-ubuntu_26.04_x86-64_k8s"
+        ;;
     *)
         echo "Error: Unsupported Ubuntu version '$UBUNTU_VERSION'"
-        echo "Supported versions are: 20.04, 22.04, 24.04"
+        echo "Supported versions are: 20.04, 22.04, 24.04, 26.04"
         docker rm byoh-bundle-container
         exit 1
         ;;

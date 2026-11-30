@@ -58,6 +58,21 @@ SKIP_RESOURCE_CLEANUP=true GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
 "these tests modify system settings" confirmation prompt is answered automatically — the
 changes it warns about land inside the disposable container, not on your Mac.
 
+### Running e2e on another Ubuntu release
+
+The e2e BYO host image is Ubuntu 22.04 by default. Set `E2E_UBUNTU_VERSION` (`22.04` or `26.04`)
+to build it on another release; the suite then builds and serves the matching
+`Ubuntu_<version>_<arch>` k8s bundle itself:
+
+```bash
+yes | make test-e2e E2E_UBUNTU_VERSION=26.04
+E2E_UBUNTU_VERSION=26.04 GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
+```
+
+The image keeps the `byoh/node:e2e` tag, so rebuild it (`make prepare-byoh-docker-host-image
+E2E_UBUNTU_VERSION=...`, which `test-e2e` does for you) after changing the version. In CI, only a
+manual run of the `e2e-suite` workflow can select 26.04 (`ubuntu_version` input).
+
 ### Known gotchas
 
 - **Stale cross-arch tool binaries.** `bin/kustomize` is built once and reused by its Makefile
