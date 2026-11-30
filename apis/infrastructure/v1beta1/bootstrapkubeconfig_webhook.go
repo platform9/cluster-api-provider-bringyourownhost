@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	authv1 "k8s.io/api/authorization/v1"
@@ -51,7 +52,7 @@ func (r *BootstrapKubeconfig) SetupWebhookWithManager(mgr ctrl.Manager, reviews 
 //+kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
 
 //+kubebuilder:webhook:path=/mutate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig,mutating=true,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs,verbs=create,versions=v1beta1,name=mbootstrapkubeconfig.kb.io,admissionReviewVersions=v1
-//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs,verbs=create;update,versions=v1beta1,name=vbootstrapkubeconfig.kb.io,admissionReviewVersions=v1
+//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs;bootstrapkubeconfigs/status,verbs=create;update,versions=v1beta1,name=vbootstrapkubeconfig.kb.io,admissionReviewVersions=v1
 
 var _ admission.CustomValidator = &BootstrapKubeconfigValidator{}
 var _ admission.CustomDefaulter = &BootstrapKubeconfigDefaulter{}
@@ -142,11 +143,24 @@ func (v *BootstrapKubeconfigValidator) ValidateCreate(ctx context.Context, obj r
 	return nil, nil
 }
 
-// ValidateUpdate implements admission.CustomValidator.
+// ValidateUpdate implements admission.CustomValidator. Only the manager and
+// cluster admins may write the status: the approver decides from it which
+// request a token may get approved.
 func (v *BootstrapKubeconfigValidator) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Object) (admission.Warnings, error) {
 	bootstrapKubeconfig, ok := newObj.(*BootstrapKubeconfig)
 	if !ok {
 		return nil, fmt.Errorf("expected a BootstrapKubeconfig but got a %T", newObj)
+	}
+
+	req, err := admission.RequestFromContext(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the admission request for BootstrapKubeconfig %q: %w", bootstrapKubeconfig.Name, err)
+	}
+
+	_, isManager := managerServiceAccounts()[req.UserInfo.Username]
+	isClusterAdmin := slices.Contains(req.UserInfo.Groups, clusterAdminGroup)
+	if req.SubResource == "status" && !isManager && !isClusterAdmin {
+		return nil, fmt.Errorf("user %q cannot write the status of BootstrapKubeconfig %q", req.UserInfo.Username, bootstrapKubeconfig.Name)
 	}
 
 	return bootstrapKubeconfig.ValidateUpdate(ctx, oldObj, newObj)

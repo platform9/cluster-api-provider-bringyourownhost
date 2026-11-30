@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,9 +47,25 @@ const (
 	uninstallationRefPath = "spec.uninstallationSecret"
 )
 
-var managerServiceAccounts = map[string]struct{}{
-	kaapiManagerServiceAccount:      struct{}{},
-	byohSystemManagerServiceAccount: struct{}{},
+// podNamespaceEnv names the environment variable that holds the namespace the
+// manager runs in.
+const podNamespaceEnv = "POD_NAMESPACE"
+
+// managerServiceAccounts returns the usernames of the manager: the two fixed
+// deployments and, when the namespace is known, the ServiceAccount in the
+// namespace the manager runs in.
+func managerServiceAccounts() map[string]struct{} {
+	accounts := map[string]struct{}{
+		kaapiManagerServiceAccount:      {},
+		byohSystemManagerServiceAccount: {},
+	}
+
+	namespace := os.Getenv(podNamespaceEnv)
+	if namespace != "" {
+		accounts["system:serviceaccount:"+namespace+":byoh-controller-manager"] = struct{}{}
+	}
+
+	return accounts
 }
 
 // clusterctl move runs as cluster admin, which can approve any CSR anyway
@@ -82,7 +99,7 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	}
 	userName := req.UserInfo.Username
 	// allow manager service account to patch ByoHost
-	if _, ok := managerServiceAccounts[userName]; ok {
+	if _, ok := managerServiceAccounts()[userName]; ok {
 		return admission.Allowed("")
 	}
 

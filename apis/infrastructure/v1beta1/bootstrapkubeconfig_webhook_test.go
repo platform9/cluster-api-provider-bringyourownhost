@@ -12,12 +12,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
 	authv1 "k8s.io/api/authorization/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
 func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
@@ -303,6 +308,262 @@ func TestBootstrapKubeconfigValidator_ValidateCreate_Reissue(t *testing.T) {
 			}
 			assert.Equal(t, wantAttrs, reviews[0].Spec.ResourceAttributes)
 			assert.Equal(t, testRequester, reviews[0].Spec.User)
+		})
+	}
+}
+
+// TestBootstrapKubeconfigWebhook_statusWrites sends status writes through a
+// real API server. RBAC lets the tenant group write the status, so only the
+// webhook can deny it.
+func TestBootstrapKubeconfigWebhook_statusWrites(t *testing.T) {
+	testEnv, testScheme := startByoHostWebhookEnv(t)
+
+	managerClient := newWebhookUserClient(t, testEnv, testScheme, kaapiManagerServiceAccount)
+	bootstrapKubeconfig := &BootstrapKubeconfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "worker-1",
+			Namespace: statusTenant,
+		},
+		Spec: BootstrapKubeconfigSpec{
+			HostName: "worker-1",
+		},
+	}
+	err := managerClient.Create(t.Context(), bootstrapKubeconfig)
+	require.NoError(t, err)
+
+	const tenantGroup = "tenant-users"
+	clusterRole := &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-bootstrapkubeconfig-writer"},
+		Rules: []rbacv1.PolicyRule{
+			{
+				APIGroups: []string{GroupVersion.Group},
+				Resources: []string{bootstrapKubeconfigsResource, bootstrapKubeconfigsResource + "/" + statusSubResource},
+				Verbs:     []string{"get", "update"},
+			},
+		},
+	}
+	err = managerClient.Create(t.Context(), clusterRole)
+	require.NoError(t, err)
+	clusterRoleBinding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-bootstrapkubeconfig-writer"},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     clusterRole.Name,
+		},
+		Subjects: []rbacv1.Subject{
+			{
+				APIGroup: "rbac.authorization.k8s.io",
+				Kind:     "Group",
+				Name:     tenantGroup,
+			},
+		},
+	}
+	err = managerClient.Create(t.Context(), clusterRoleBinding)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name      string
+		userName  string
+		groups    []string
+		wantAllow bool
+	}{
+		{
+			name:      "kaapi manager",
+			userName:  kaapiManagerServiceAccount,
+			groups:    []string{tenantGroup},
+			wantAllow: true,
+		},
+		{
+			name:      "byoh-system manager",
+			userName:  byohSystemManagerServiceAccount,
+			groups:    []string{tenantGroup},
+			wantAllow: true,
+		},
+		{
+			name:      "cluster admin",
+			userName:  "kubernetes-admin",
+			groups:    []string{"system:masters"},
+			wantAllow: true,
+		},
+		{
+			name:      "tenant user",
+			userName:  "du:alice@example.com",
+			groups:    []string{tenantGroup},
+			wantAllow: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			userClient := newWebhookUserClientInGroups(t, testEnv, testScheme, tc.userName, tc.groups)
+
+			current := &BootstrapKubeconfig{}
+			err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+			require.NoError(t, err)
+			current.Status.TokenID = "abcdef"
+			err = userClient.Status().Update(t.Context(), current)
+
+			if tc.wantAllow {
+				require.NoError(t, err)
+
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "cannot write the status of BootstrapKubeconfig")
+		})
+	}
+
+	t.Run("tenant user updates the object itself", func(t *testing.T) {
+		userClient := newWebhookUserClientInGroups(t, testEnv, testScheme, "du:alice@example.com", []string{tenantGroup})
+
+		current := &BootstrapKubeconfig{}
+		err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+		require.NoError(t, err)
+		current.Labels = map[string]string{"team": "a"}
+		err = userClient.Update(t.Context(), current)
+		require.NoError(t, err)
+	})
+}
+
+const (
+	statusSubResource            = "status"
+	bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
+)
+
+func TestManagerServiceAccounts(t *testing.T) {
+	testCases := []struct {
+		name         string
+		podNamespace string
+		want         map[string]struct{}
+	}{
+		{
+			name:         "POD_NAMESPACE unset",
+			podNamespace: "",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:      {},
+				byohSystemManagerServiceAccount: {},
+			},
+		},
+		{
+			name:         "POD_NAMESPACE set",
+			podNamespace: "pcd",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:                          {},
+				byohSystemManagerServiceAccount:                     {},
+				"system:serviceaccount:pcd:byoh-controller-manager": {},
+			},
+		},
+		{
+			name:         "POD_NAMESPACE equals a fixed namespace",
+			podNamespace: "kaapi",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:      {},
+				byohSystemManagerServiceAccount: {},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(podNamespaceEnv, tc.podNamespace)
+
+			got := managerServiceAccounts()
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestBootstrapKubeconfigValidator_ValidateUpdate_statusWrites(t *testing.T) {
+	const podNamespaceAccount = "system:serviceaccount:pcd:byoh-controller-manager"
+
+	testCases := []struct {
+		name         string
+		podNamespace string
+		subResource  string
+		userName     string
+		groups       []string
+		wantErr      bool
+	}{
+		{
+			name:         "manager from POD_NAMESPACE",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     podNamespaceAccount,
+		},
+		{
+			name:         "fixed manager with POD_NAMESPACE set",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     kaapiManagerServiceAccount,
+		},
+		{
+			name:        "fixed manager with POD_NAMESPACE unset",
+			subResource: statusSubResource,
+			userName:    byohSystemManagerServiceAccount,
+		},
+		{
+			name:        "manager named after a namespace when POD_NAMESPACE is unset",
+			subResource: statusSubResource,
+			userName:    podNamespaceAccount,
+			wantErr:     true,
+		},
+		{
+			name:        "member of system:masters",
+			subResource: statusSubResource,
+			userName:    "kubernetes-admin",
+			groups:      []string{"system:masters"},
+		},
+		{
+			name:         "other user",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     "du:alice@example.com",
+			groups:       []string{"tenant-users"},
+			wantErr:      true,
+		},
+		{
+			name:        "other user writing the object itself",
+			subResource: "",
+			userName:    "du:alice@example.com",
+			groups:      []string{"tenant-users"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(podNamespaceEnv, tc.podNamespace)
+
+			bootstrapKubeconfig := &BootstrapKubeconfig{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "worker-1",
+					Namespace: "tenant-a",
+				},
+				Spec: BootstrapKubeconfigSpec{
+					HostName: "worker-1",
+				},
+			}
+			ctx := admission.NewContextWithRequest(t.Context(), admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					SubResource: tc.subResource,
+					UserInfo: authenticationv1.UserInfo{
+						Username: tc.userName,
+						Groups:   tc.groups,
+					},
+				},
+			})
+			validator := &BootstrapKubeconfigValidator{}
+
+			_, err := validator.ValidateUpdate(ctx, bootstrapKubeconfig, bootstrapKubeconfig)
+
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "cannot write the status of BootstrapKubeconfig")
+
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }
