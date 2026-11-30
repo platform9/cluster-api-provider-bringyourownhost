@@ -47,6 +47,11 @@ type ByoAdmissionReconciler struct {
 	// request may ask for in spec.expirationSeconds. It must be positive: the
 	// approver denies every request when it is not.
 	MaxCertificateLifetimeSeconds int32
+
+	// TenantRevokedAnnotation is the key of the Namespace annotation that
+	// marks a revoked tenant. Its value "false" grants, any other value
+	// revokes. When empty, the approver does not check the Namespace.
+	TenantRevokedAnnotation string
 }
 
 const (
@@ -77,6 +82,10 @@ const (
 	issuerLookupRetryDelay = 5 * time.Second
 )
 
+// ErrTenantRevoked is the denial for a request of a tenant whose Namespace
+// has the revoke annotation.
+var ErrTenantRevoked = errors.New("tenant is revoked")
+
 // issuerCountError reports that the number of BootstrapKubeconfigs holding a
 // token id is not one.
 type issuerCountError struct {
@@ -101,6 +110,17 @@ func (e *heldByIssuerError) Error() string {
 	return fmt.Sprintf("common name %q is already held by BootstrapKubeconfig %q", e.commonName, e.holder)
 }
 
+// heldByHostError reports that a ByoHost already holds the common name.
+type heldByHostError struct {
+	commonName string
+	holder     string
+}
+
+// Error implements the error interface.
+func (e *heldByHostError) Error() string {
+	return fmt.Sprintf("common name %q is already held by ByoHost %q", e.commonName, e.holder)
+}
+
 // issuerLookupError reports that the BootstrapKubeconfigs could not be listed.
 // The failure says nothing about the request, so it is retried and not denied.
 type issuerLookupError struct {
@@ -115,6 +135,24 @@ func (e *issuerLookupError) Error() string {
 
 // Unwrap returns the list error.
 func (e *issuerLookupError) Unwrap() error {
+	return e.err
+}
+
+// tenantLookupError reports that the Namespace of the tenant could not be read.
+// Like issuerLookupError it says nothing about the request, so it is retried
+// and not denied.
+type tenantLookupError struct {
+	namespace string
+	err       error
+}
+
+// Error implements the error interface.
+func (e *tenantLookupError) Error() string {
+	return fmt.Sprintf("read namespace %q to check whether the tenant is revoked: %v", e.namespace, e.err)
+}
+
+// Unwrap returns the read error.
+func (e *tenantLookupError) Unwrap() error {
 	return e.err
 }
 
@@ -189,6 +227,11 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return reconcile.Result{}, holderErr
 	}
 
+	var tenantErr *tenantLookupError
+	if errors.As(denial, &tenantErr) {
+		return reconcile.Result{}, tenantErr
+	}
+
 	var countErr *issuerCountError
 	if errors.As(denial, &countErr) && countErr.found == 0 && time.Since(csr.CreationTimestamp.Time) < issuerLookupWindow {
 		logger.Info("No BootstrapKubeconfig has the token id yet, retrying", "object", req.NamespacedName)
@@ -197,18 +240,8 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 	if denial != nil {
 		logger.Info("Denying CSR", "object", req.NamespacedName, "reason", denial.Error())
-		csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
-			Type:    certv1.CertificateDenied,
-			Status:  corev1.ConditionTrue,
-			Reason:  deniedReason,
-			Message: denial.Error(),
-		})
-		_, err = r.ClientSet.CertificatesV1().CertificateSigningRequests().UpdateApproval(ctx, csr.Name, csr, metav1.UpdateOptions{})
-		if err != nil {
-			return reconcile.Result{}, err
-		}
 
-		return ctrl.Result{}, nil
+		return ctrl.Result{}, r.denyCSR(ctx, csr, issuer, denial)
 	}
 
 	// Claim the token for this CSR before approving it. The write fails on a
@@ -249,6 +282,28 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// The approval stays when the delete fails. The retry reconciles the
 	// approved CSR and deletes the Secret then.
 	return ctrl.Result{}, r.deleteCredentialSecret(ctx, issuer)
+}
+
+// denyCSR writes the denial for csr. When issuer holds a claim of csr itself,
+// the claim would block the token and the common name for good, so it is
+// released first. A failed denial is retried and denies again.
+func (r *ByoAdmissionReconciler) denyCSR(ctx context.Context, csr *certv1.CertificateSigningRequest, issuer *infrastructurev1beta1.BootstrapKubeconfig, denial error) error {
+	if issuer != nil && issuer.Status.CSRApproval == infrastructurev1beta1.CSRClaimed && issuer.Status.ApprovedCSRName == csr.Name {
+		err := r.setApprovalState(ctx, issuer, infrastructurev1beta1.CSRNotApproved)
+		if err != nil {
+			return err
+		}
+	}
+
+	csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
+		Type:    certv1.CertificateDenied,
+		Status:  corev1.ConditionTrue,
+		Reason:  deniedReason,
+		Message: denial.Error(),
+	})
+	_, err := r.ClientSet.CertificatesV1().CertificateSigningRequests().UpdateApproval(ctx, csr.Name, csr, metav1.UpdateOptions{})
+
+	return err
 }
 
 // settleApproved completes the approved csr that an earlier reconcile left half
@@ -304,11 +359,11 @@ func (r *ByoAdmissionReconciler) deleteCredentialSecret(ctx context.Context, iss
 	return nil
 }
 
-// validateCSR returns why the request must be denied, or nil when it may be
-// approved. The host the request may act as comes from the BootstrapKubeconfig
-// that issued the requester's token, never from what the request asks for.
-// When the request may be approved it also returns that issuer and the
-// requested common name.
+// validateCSR returns an error when csr must not be approved. The host the
+// request may act as comes from the BootstrapKubeconfig that issued the
+// requester's token, never from what the request asks for. It returns that
+// issuer once it has found it, also with a denial, and the requested common
+// name when the request may be approved.
 func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.CertificateSigningRequest) (*infrastructurev1beta1.BootstrapKubeconfig, string, error) {
 	block, _ := pem.Decode(csr.Spec.Request)
 	if block == nil {
@@ -368,25 +423,25 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 	}
 	issuer := &list.Items[0]
 
-	if requested.TenantNamespace != issuer.Namespace {
-		return nil, "", fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
-			tokenID, issuer.Namespace, requested.TenantNamespace)
+	err = r.checkTenant(ctx, tokenID, issuer.Namespace, requested.TenantNamespace)
+	if err != nil {
+		return issuer, "", err
 	}
 
 	if requested.NormalizedHostName != issuer.Spec.HostName {
-		return nil, "", fmt.Errorf("token %q was issued for host %q, but the request asks for host %q",
+		return issuer, "", fmt.Errorf("token %q was issued for host %q, but the request asks for host %q",
 			tokenID, issuer.Spec.HostName, requested.NormalizedHostName)
 	}
 
 	err = r.checkNotHeldForOther(ctx, issuer, csr.Name)
 	if err != nil {
-		return nil, "", err
+		return issuer, "", err
 	}
 
 	commonName := certificateRequest.Subject.CommonName
 	err = r.checkCommonNameFree(ctx, issuer, commonName)
 	if err != nil {
-		return nil, "", err
+		return issuer, "", err
 	}
 
 	return issuer, commonName, nil
@@ -484,6 +539,35 @@ func holdsCSR(issuer *infrastructurev1beta1.BootstrapKubeconfig, csrName string)
 	return isHeld(issuer.Status.CSRApproval) && issuer.Status.ApprovedCSRName == csrName
 }
 
+// checkTenant returns an error when the tenant the request asks for is not the
+// namespace of the token's issuer, or when that namespace is marked as revoked.
+// A failed read of the Namespace returns a tenantLookupError, which the
+// reconcile retries and does not deny, so a request for a revoked tenant is
+// never approved.
+func (r *ByoAdmissionReconciler) checkTenant(ctx context.Context, tokenID, issuerNamespace, requestedTenant string) error {
+	if requestedTenant != issuerNamespace {
+		return fmt.Errorf("token %q was issued in namespace %q, but the request asks for tenant %q",
+			tokenID, issuerNamespace, requestedTenant)
+	}
+
+	if r.TenantRevokedAnnotation == "" {
+		return nil
+	}
+
+	namespace := &corev1.Namespace{}
+	err := r.APIReader.Get(ctx, client.ObjectKey{Name: issuerNamespace}, namespace)
+	if err != nil {
+		return &tenantLookupError{namespace: issuerNamespace, err: err}
+	}
+
+	value, revoked := namespace.Annotations[r.TenantRevokedAnnotation]
+	if revoked && value != "false" {
+		return fmt.Errorf("%w: namespace %q has annotation %s set to %q", ErrTenantRevoked, issuerNamespace, r.TenantRevokedAnnotation, value)
+	}
+
+	return nil
+}
+
 // checkCommonNameFree returns an error when another object in the tenant of
 // issuer already holds commonName: a BootstrapKubeconfig that claimed or
 // approved it, or a ByoHost with that identity.
@@ -518,7 +602,7 @@ func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, issuer
 	for i := range hosts.Items {
 		host := &hosts.Items[i]
 		if host.Spec.Identity == commonName {
-			return fmt.Errorf("common name %q is already held by ByoHost %q", commonName, host.Name)
+			return &heldByHostError{commonName: commonName, holder: host.Name}
 		}
 	}
 

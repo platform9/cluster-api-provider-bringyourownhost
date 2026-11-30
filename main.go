@@ -55,6 +55,7 @@ var (
 	byohostAgentHeartbeatTimeout time.Duration
 	bootstrapAPIServerURL        string
 	customerFQDNLabel            string
+	tenantRevokedAnnotation      string
 	bootstrapAPIServerHostTmpl   string
 	maxCertificateLifetimeSecs   int32 = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
 )
@@ -82,6 +83,10 @@ type controllerOptions struct {
 	// customerFQDNLabel is the key of the Namespace label that holds the
 	// customer FQDN. When empty, no apiserver URL is derived.
 	customerFQDNLabel string
+
+	// tenantRevokedAnnotation is the key of the Namespace annotation that
+	// marks a revoked tenant. When empty, the approver does not check it.
+	tenantRevokedAnnotation string
 
 	// maxCertificateLifetimeSeconds is the longest certificate lifetime the
 	// CSR approver accepts.
@@ -140,6 +145,8 @@ func setFlags() {
 		"The apiserver URL written into every BootstrapKubeconfig that does not name one. When empty, the URL is derived from the customer FQDN label of the namespace, if --customer-fqdn-label is set.")
 	flag.StringVar(&customerFQDNLabel, "customer-fqdn-label", "",
 		"The key of the Namespace label that holds the customer FQDN, used to derive the apiserver URL. When empty, no URL is derived.")
+	flag.StringVar(&tenantRevokedAnnotation, "tenant-revoked-annotation", "",
+		"The key of the Namespace annotation that marks a tenant as revoked. The CSR approver denies requests of a revoked tenant, and of a tenant whose Namespace it cannot read. The value \"false\" grants. When empty, the Namespace is not checked.")
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
 	flag.Func("max-certificate-lifetime-seconds",
@@ -221,6 +228,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 			APIReader: mgr.GetAPIReader(),
 
 			MaxCertificateLifetimeSeconds: opts.maxCertificateLifetimeSeconds,
+			TenantRevokedAnnotation:       opts.tenantRevokedAnnotation,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
 		}
@@ -293,6 +301,7 @@ func main() {
 		maxCertificateLifetimeSeconds:  maxCertificateLifetimeSecs,
 		bootstrapAPIServerURL:          bootstrapAPIServerURL,
 		customerFQDNLabel:              customerFQDNLabel,
+		tenantRevokedAnnotation:        tenantRevokedAnnotation,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
 		// Set 'BYOH_SKIP_KERNEL_MODULE_CLEANUP=enable' to skip unloading overlay/br_netfilter kernel
 		// modules during uninstall. Real BYO hosts own their kernel and must unload these modules;
