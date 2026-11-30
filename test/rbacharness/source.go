@@ -26,6 +26,9 @@ const (
 	managerNamespace = "byoh-system"
 )
 
+// clusterRoleKind is the kind of a ClusterRole document.
+const clusterRoleKind = "ClusterRole"
+
 var (
 	// sources lists every copy of the RBAC the API server can load. Run each row
 	// against all of them: a row that passes on one and fails on another shows
@@ -37,7 +40,7 @@ var (
 
 	rbacKinds = map[string]bool{
 		"Role":               true,
-		"ClusterRole":        true,
+		clusterRoleKind:      true,
 		"RoleBinding":        true,
 		"ClusterRoleBinding": true,
 	}
