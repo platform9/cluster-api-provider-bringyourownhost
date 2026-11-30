@@ -23,6 +23,7 @@ import (
 
 	//+kubebuilder:scaffold:imports
 
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -116,7 +117,10 @@ var _ = BeforeSuite(func() {
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
 	}})
 
-	err = (&byohv1beta1.BootstrapKubeconfig{}).SetupWebhookWithManager(mgr)
+	clients, err := kubernetes.NewForConfig(cfg)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = (&byohv1beta1.BootstrapKubeconfig{}).SetupWebhookWithManager(mgr, clients.AuthorizationV1().SubjectAccessReviews())
 	Expect(err).NotTo(HaveOccurred())
 
 	//+kubebuilder:scaffold:webhook

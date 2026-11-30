@@ -202,7 +202,7 @@ func (h *Harness) apply(ctx context.Context, doc []byte) error {
 
 	rbac := h.clients.RbacV1()
 	switch meta.Kind {
-	case "ClusterRole":
+	case clusterRoleKind:
 		var obj rbacv1.ClusterRole
 		err = yaml.UnmarshalStrict(doc, &obj)
 		if err == nil {

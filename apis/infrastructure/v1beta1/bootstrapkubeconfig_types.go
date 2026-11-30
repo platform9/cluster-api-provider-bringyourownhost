@@ -30,6 +30,8 @@ const (
 
 // BootstrapKubeconfigSpec defines the desired state of BootstrapKubeconfig
 // +kubebuilder:validation:XValidation:rule="has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)",message="createdBy is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.reissueIdentity) == has(oldSelf.reissueIdentity) && (!has(self.reissueIdentity) || self.reissueIdentity == oldSelf.reissueIdentity)",message="reissueIdentity is immutable"
+// +kubebuilder:validation:XValidation:rule="!has(self.reissueIdentity) || (self.reissueIdentity.split(':').size() == 4 && self.reissueIdentity.startsWith('byoh:host:') && self.reissueIdentity.split(':')[2].matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && self.reissueIdentity.split(':')[3].matches('^[a-z0-9.-]*-[a-z0-9]{5}$') && self.reissueIdentity.split(':')[3].substring(0, self.reissueIdentity.split(':')[3].size() - 6) == self.hostName)",message="reissueIdentity must be byoh:host:<tenant>:<hostName>-<suffix>, with a suffix of 5 characters in [a-z0-9] and the hostName of this object"
 type BootstrapKubeconfigSpec struct {
 	// APIServer is the address of the kubernetes cluster (https://hostname:port).
 	// +optional
@@ -56,6 +58,13 @@ type BootstrapKubeconfigSpec struct {
 	// credential Secret's read binds to it.
 	// +optional
 	CreatedBy string `json:"createdBy,omitempty"`
+
+	// ReissueIdentity is the identity, byoh:host:<tenant>:<hostName>-<suffix>,
+	// of a host that already holds it and asks for a new certificate. Setting
+	// it needs the reissue verb in the namespace, and it is immutable.
+	// +kubebuilder:validation:MaxLength=320
+	// +optional
+	ReissueIdentity string `json:"reissueIdentity,omitempty"`
 }
 
 // CSRApprovalState says how far a certificate request got for a
