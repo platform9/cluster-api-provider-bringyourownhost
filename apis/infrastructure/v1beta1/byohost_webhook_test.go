@@ -177,6 +177,9 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 		},
 	})
 
+	err = (&BootstrapKubeconfig{}).SetupWebhookWithManager(mgr)
+	require.NoError(t, err)
+
 	go func() {
 		startErr := mgr.Start(t.Context())
 		assert.NoError(t, startErr)
