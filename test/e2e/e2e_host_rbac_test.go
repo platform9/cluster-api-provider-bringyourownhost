@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/gomega"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
-	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	certv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -22,19 +21,53 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// hostRBACOperator is an email-like user that the ByoHost webhook lets create and delete ByoHosts.
-// A host certificate would be the real creator, but it needs the agent and a signed certificate.
-const hostRBACOperator = "host-rbac-e2e@example.com"
+const (
+	// hostRBACOperator is an email-like user that the ByoHost webhook lets create and delete ByoHosts.
+	// It only sets up objects. Every request that a spec judges is sent with a host certificate.
+	hostRBACOperator = "host-rbac-e2e@example.com"
+	// hostRBACManager is the user the ByoHost webhook trusts as the manager.
+	hostRBACManager = "system:serviceaccount:byoh-system:byoh-controller-manager"
+	// byoHostWebhookName is the validating webhook that checks the requests of hosts.
+	byoHostWebhookName = "vbyohost.kb.io"
+)
+
+// secretReference names one of the three Secret references of a ByoHost and reaches it in a spec.
+type secretReference struct {
+	path  string
+	field func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference
+}
+
+var secretReferences = []secretReference{
+	{
+		path:  "spec.bootstrapSecret",
+		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference { return &spec.BootstrapSecret },
+	},
+	{
+		path: "spec.installationSecret",
+		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
+			return &spec.InstallationSecret
+		},
+	},
+	{
+		path: "spec.uninstallationSecret",
+		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
+			return &spec.UninstallationSecret
+		},
+	},
+}
 
 // onboardedHost is a host whose request the approver approved.
 type onboardedHost struct {
 	identity identity.HostIdentity
 	issued   *infrastructurev1beta1.BootstrapKubeconfig
+	// csrName is the request the approver approved. The signer issues the host certificate on it.
+	csrName string
+	// keyPEM is the private key of the host certificate.
+	keyPEM []byte
 }
 
 var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func() {
@@ -48,14 +81,19 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		operator      client.Client
 		onboarded     []*onboardedHost
 		csrNames      []string
-		byoHostNames  []string
+		byoHosts      []*infrastructurev1beta1.ByoHost
 		intervals     []interface{}
+
+		// otherNamespace is a second tenant, created by the specs that need one.
+		otherNamespace     *corev1.Namespace
+		otherCancelWatches context.CancelFunc
 	)
 
-	// onboardHost issues a token for a new host and approves one request of that token.
-	onboardHost := func() *onboardedHost {
+	// onboardHostIn issues a token for a new host of the tenant and approves one request of that token.
+	// The request holds a key that the spec keeps, so actAs can build clients from the issued certificate.
+	onboardHostIn := func(tenant string) *onboardedHost {
 		hostName := fmt.Sprintf("rbac-host-%s", util.RandomString(6))
-		issued, kubeconfig := createBootstrapKubeconfig(ctx, bootstrapClusterProxy, clusterConName, namespace.Name, hostName)
+		issued, kubeconfig := createBootstrapKubeconfig(ctx, bootstrapClusterProxy, clusterConName, tenant, hostName)
 
 		restConfig, err := clientcmd.RESTConfigFromKubeConfig([]byte(kubeconfig))
 		Expect(err).NotTo(HaveOccurred())
@@ -64,7 +102,7 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 
 		host := &onboardedHost{
 			identity: identity.HostIdentity{
-				TenantNamespace:    namespace.Name,
+				TenantNamespace:    tenant,
 				NormalizedHostName: issued.Spec.HostName,
 				Suffix:             util.RandomString(identity.SuffixLength),
 			},
@@ -72,18 +110,17 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		}
 		onboarded = append(onboarded, host)
 
-		csrName := fmt.Sprintf("byoh-csr-%s-%s", namespace.Name, util.RandomString(8))
-		csr, err := builder.CertificateSigningRequest(csrName, host.identity.String(), identity.HostsGroup, credentialCSRKeySize).
-			WithOrganization(identity.Organization(namespace.Name)...).Build()
+		host.csrName = fmt.Sprintf("byoh-csr-%s-%s", tenant, util.RandomString(8))
+		csr, keyPEM, err := newHostCSR(host.csrName, host.identity.String(), identity.Organization(tenant), 86400*365)
 		Expect(err).NotTo(HaveOccurred())
-		csr.Spec.ExpirationSeconds = ptr.To(int32(86400 * 365))
+		host.keyPEM = keyPEM
 		_, err = credentialClient.CertificatesV1().CertificateSigningRequests().Create(ctx, csr, metav1.CreateOptions{})
 		Expect(err).NotTo(HaveOccurred())
-		csrNames = append(csrNames, csrName)
+		csrNames = append(csrNames, host.csrName)
 
 		Eventually(func() []certv1.RequestConditionType {
 			got := &certv1.CertificateSigningRequest{}
-			if getErr := adminClient.Get(ctx, client.ObjectKey{Name: csrName}, got); getErr != nil {
+			if getErr := adminClient.Get(ctx, client.ObjectKey{Name: host.csrName}, got); getErr != nil {
 				return nil
 			}
 			var types []certv1.RequestConditionType
@@ -96,16 +133,54 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		return host
 	}
 
-	// createByoHost registers the ByoHost of host the way the agent does after its certificate is signed.
+	onboardHost := func() *onboardedHost {
+		return onboardHostIn(namespace.Name)
+	}
+
+	// actAs returns the clients of host. They authenticate with the certificate the signer issued, so
+	// the API server sees the user and groups of a real host.
+	actAs := func(host *onboardedHost) *hostClients {
+		var certPEM []byte
+		Eventually(func() (err error) {
+			certPEM, err = signedCertificate(ctx, adminClient, host.csrName)
+			return err
+		}, intervals...).Should(Succeed())
+
+		clients, err := newHostClients(bootstrapClusterProxy.GetRESTConfig(), certPEM, host.keyPEM, client.Options{Scheme: bootstrapClusterProxy.GetScheme()})
+		Expect(err).NotTo(HaveOccurred())
+
+		return clients
+	}
+
+	// createByoHost registers the ByoHost of host as the operator. The ByoHost holds no identity, because
+	// only a host certificate gets stamped, so specs that act as the host use createByoHostAs.
 	createByoHost := func(host *onboardedHost) *infrastructurev1beta1.ByoHost {
 		byoHost := &infrastructurev1beta1.ByoHost{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: host.identity.ByoHostName()},
+			ObjectMeta: metav1.ObjectMeta{Namespace: host.identity.TenantNamespace, Name: host.identity.ByoHostName()},
 		}
 		err := operator.Create(ctx, byoHost)
 		Expect(err).NotTo(HaveOccurred())
-		byoHostNames = append(byoHostNames, byoHost.Name)
+		byoHosts = append(byoHosts, byoHost)
 
 		return byoHost
+	}
+
+	// createByoHostAs registers the ByoHost of host with the certificate of host, the way the agent does.
+	createByoHostAs := func(host *onboardedHost, clients *hostClients) *infrastructurev1beta1.ByoHost {
+		byoHost := &infrastructurev1beta1.ByoHost{
+			ObjectMeta: metav1.ObjectMeta{Namespace: host.identity.TenantNamespace, Name: host.identity.ByoHostName()},
+		}
+		err := clients.Client.Create(ctx, byoHost)
+		Expect(err).NotTo(HaveOccurred())
+		byoHosts = append(byoHosts, byoHost)
+
+		return byoHost
+	}
+
+	secondTenant := func() *corev1.Namespace {
+		otherNamespace, otherCancelWatches = setupSpecNamespace(ctx, specName+"-other", bootstrapClusterProxy, artifactFolder)
+
+		return otherNamespace
 	}
 
 	rbacOwners := func(byoHostName string) func() ([]metav1.OwnerReference, error) {
@@ -150,7 +225,8 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		adminClient = bootstrapClusterProxy.GetClient()
 		kube = bootstrapClusterProxy.GetClientSet()
 		intervals = e2eConfig.GetIntervals("", "wait-controllers")
-		onboarded, csrNames, byoHostNames = nil, nil, nil
+		onboarded, csrNames, byoHosts = nil, nil, nil
+		otherNamespace, otherCancelWatches = nil, nil
 
 		operatorConfig := rest.CopyConfig(bootstrapClusterProxy.GetRESTConfig())
 		operatorConfig.Impersonate = rest.ImpersonationConfig{UserName: hostRBACOperator, Groups: []string{"system:masters"}}
@@ -160,10 +236,10 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 	})
 
 	AfterEach(func() {
-		for _, byoHostName := range byoHostNames {
-			err := adminClient.Delete(ctx, &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: byoHostName}})
+		for _, byoHost := range byoHosts {
+			err := adminClient.Delete(ctx, &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Namespace: byoHost.Namespace, Name: byoHost.Name}})
 			if err != nil && !apierrors.IsNotFound(err) {
-				Showf("error deleting ByoHost %s: %v", byoHostName, err)
+				Showf("error deleting ByoHost %s/%s: %v", byoHost.Namespace, byoHost.Name, err)
 			}
 		}
 
@@ -185,6 +261,9 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 			}
 		}
 
+		if otherNamespace != nil {
+			dumpSpecResourcesAndCleanup(ctx, specName+"-other", bootstrapClusterProxy, artifactFolder, otherNamespace, otherCancelWatches, nil, e2eConfig.GetIntervals, skipCleanup)
+		}
 		dumpSpecResourcesAndCleanup(ctx, specName, bootstrapClusterProxy, artifactFolder, namespace, cancelWatches, nil, e2eConfig.GetIntervals, skipCleanup)
 	})
 
@@ -250,13 +329,55 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		Consistently(func() error { return rbacExists(secondByoHost.Name) }, "15s", "1s").Should(Succeed())
 	})
 
-	It("Should allow the host only its own ByoHost", func() {
+	// heartbeatPatch patches the status of target with the clients of a host, whichever host owns target.
+	heartbeatPatch := func(clients *hostClients, target *infrastructurev1beta1.ByoHost) error {
+		stale := &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name}}
+		patch := client.MergeFrom(stale.DeepCopy())
+		now := metav1.Now()
+		stale.Status.LastHeartbeatTime = &now
+
+		return clients.Client.Status().Patch(ctx, stale, patch)
+	}
+
+	// managerClient writes as the manager service account, which the ByoHost webhook trusts.
+	managerClient := func() client.Client {
+		GinkgoHelper()
+
+		managerConfig := rest.CopyConfig(bootstrapClusterProxy.GetRESTConfig())
+		managerConfig.Impersonate = rest.ImpersonationConfig{
+			UserName: hostRBACManager,
+			Groups:   []string{"system:serviceaccounts", "system:serviceaccounts:byoh-system", "system:authenticated"},
+		}
+		manager, err := client.New(managerConfig, client.Options{Scheme: bootstrapClusterProxy.GetScheme()})
+		Expect(err).NotTo(HaveOccurred())
+
+		return manager
+	}
+
+	// bindByoHost sets a machine reference and all three Secret references of byoHost, as the
+	// manager does when it binds a host. The machine reference is set first, because the byohost
+	// controller clears the references of a host without one.
+	bindByoHost := func(byoHost *infrastructurev1beta1.ByoHost) {
+		GinkgoHelper()
+
+		manager := managerClient()
+		statusPatch := client.MergeFrom(byoHost.DeepCopy())
+		byoHost.Status.MachineRef = &corev1.ObjectReference{Namespace: namespace.Name, Name: "owned-machine"}
+		err := manager.Status().Patch(ctx, byoHost, statusPatch)
+		Expect(err).NotTo(HaveOccurred())
+
+		specPatch := client.MergeFrom(byoHost.DeepCopy())
+		for _, reference := range secretReferences {
+			*reference.field(&byoHost.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "owned-" + reference.path}
+		}
+		err = manager.Patch(ctx, byoHost, specPatch)
+		Expect(err).NotTo(HaveOccurred())
+	}
+
+	It("Should allow the host its own ByoHost", func() {
 		host := onboardHost()
 		own := host.identity.ByoHostName()
-		other := "other-" + own
-
-		hostKube, err := hostClient(bootstrapClusterProxy.GetRESTConfig(), host.identity.String(), namespace.Name)
-		Expect(err).NotTo(HaveOccurred())
+		clients := actAs(host)
 
 		byoHostRule := func(verb, subresource, name string) *authorizationv1.ResourceAttributes {
 			return &authorizationv1.ResourceAttributes{
@@ -279,20 +400,197 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		}
 		for _, attrs := range allowed {
 			Eventually(func() (bool, error) {
-				return hostAllowed(ctx, hostKube, attrs)
+				return hostAllowed(ctx, clients.Kube, attrs)
 			}, intervals...).Should(BeTrue(), "%s %s of the own ByoHost", attrs.Verb, attrs.Subresource)
 		}
+	})
 
-		denied := []*authorizationv1.ResourceAttributes{
-			byoHostRule("get", "", other),
-			byoHostRule("list", "", other),
-			byoHostRule("patch", "", other),
-			byoHostRule("list", "", ""),
+	It("Should have the ByoHost webhook cover the status subresource", func() {
+		webhooks, err := kube.AdmissionregistrationV1().ValidatingWebhookConfigurations().List(ctx, metav1.ListOptions{})
+		Expect(err).NotTo(HaveOccurred())
+
+		var resources []string
+		for i := range webhooks.Items {
+			for _, webhook := range webhooks.Items[i].Webhooks {
+				if webhook.Name != byoHostWebhookName {
+					continue
+				}
+				for _, rule := range webhook.Rules {
+					resources = append(resources, rule.Resources...)
+				}
+			}
 		}
-		for _, attrs := range denied {
-			got, reviewErr := hostAllowed(ctx, hostKube, attrs)
-			Expect(reviewErr).NotTo(HaveOccurred())
-			Expect(got).To(BeFalse(), "%s of ByoHost %q", attrs.Verb, attrs.Name)
+		Expect(resources).To(ContainElements("byohosts", "byohosts/status"))
+	})
+
+	It("Should allow a host patching the status of its own ByoHost", func() {
+		host := onboardHost()
+		clients := actAs(host)
+		byoHost := createByoHostAs(host, clients)
+
+		err := heartbeatPatch(clients, byoHost)
+		Expect(err).NotTo(HaveOccurred())
+
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Status.LastHeartbeatTime).NotTo(BeNil())
+	})
+
+	It("Should deny a host patching the status of another host in its tenant", func() {
+		first, second := onboardHost(), onboardHost()
+		firstClients, secondClients := actAs(first), actAs(second)
+		createByoHostAs(first, firstClients)
+		secondByoHost := createByoHostAs(second, secondClients)
+
+		err := heartbeatPatch(firstClients, secondByoHost)
+
+		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf("admission webhook %q denied the request", byoHostWebhookName))))
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(secondByoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Status.LastHeartbeatTime).To(BeNil())
+	})
+
+	It("Should deny a host patching the status of a ByoHost in another tenant", func() {
+		host := onboardHost()
+		clients := actAs(host)
+		createByoHostAs(host, clients)
+
+		other := secondTenant()
+		otherHost := onboardHostIn(other.Name)
+		otherByoHost := createByoHostAs(otherHost, actAs(otherHost))
+
+		err := heartbeatPatch(clients, otherByoHost)
+
+		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf("admission webhook %q denied the request", byoHostWebhookName))))
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(otherByoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Status.LastHeartbeatTime).To(BeNil())
+	})
+
+	It("Should deny a host changing any of its three Secret references", func() {
+		host := onboardHost()
+		clients := actAs(host)
+		byoHost := createByoHostAs(host, clients)
+
+		// The operator sets the references, as the manager does when it binds the host.
+		current := &infrastructurev1beta1.ByoHost{}
+		err := adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+		Expect(err).NotTo(HaveOccurred())
+		bindByoHost(current)
+
+		for _, reference := range secretReferences {
+			target := &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: byoHost.Name}}
+			hostPatch := client.MergeFrom(target.DeepCopy())
+			*reference.field(&target.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "byoh-token"}
+
+			err = clients.Client.Patch(ctx, target, hostPatch)
+
+			Expect(err).To(MatchError(ContainSubstring("cannot change "+reference.path)), "patch of %s", reference.path)
 		}
+
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Spec.BootstrapSecret).To(Equal(current.Spec.BootstrapSecret))
+		Expect(got.Spec.InstallationSecret).To(Equal(current.Spec.InstallationSecret))
+		Expect(got.Spec.UninstallationSecret).To(Equal(current.Spec.UninstallationSecret))
+	})
+
+	It("Should allow a host clearing its Secret references and changing labels", func() {
+		host := onboardHost()
+		clients := actAs(host)
+		byoHost := createByoHostAs(host, clients)
+
+		current := &infrastructurev1beta1.ByoHost{}
+		err := adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+		Expect(err).NotTo(HaveOccurred())
+		bindByoHost(current)
+
+		// The patch is computed against the ByoHost with its references, so clearing one is a change.
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+		Expect(err).NotTo(HaveOccurred())
+		target := current.DeepCopy()
+		hostPatch := client.MergeFrom(current.DeepCopy())
+		target.Spec.InstallationSecret = nil
+		target.Labels = map[string]string{"host-rbac-e2e": "labeled"}
+		err = clients.Client.Patch(ctx, target, hostPatch)
+		Expect(err).NotTo(HaveOccurred())
+
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Labels).To(HaveKeyWithValue("host-rbac-e2e", "labeled"))
+		Expect(got.Spec.InstallationSecret).To(BeNil())
+		Expect(got.Spec.BootstrapSecret).To(Equal(current.Spec.BootstrapSecret))
+		Expect(got.Spec.UninstallationSecret).To(Equal(current.Spec.UninstallationSecret))
+	})
+
+	It("Should deny a host creating its ByoHost with a Secret reference set", func() {
+		host := onboardHost()
+		clients := actAs(host)
+
+		for _, reference := range secretReferences {
+			byoHost := &infrastructurev1beta1.ByoHost{
+				ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: host.identity.ByoHostName()},
+			}
+			*reference.field(&byoHost.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "byoh-token"}
+
+			err := clients.Client.Create(ctx, byoHost)
+
+			Expect(err).To(MatchError(ContainSubstring("cannot set "+reference.path+" on create")), "create with %s", reference.path)
+		}
+
+		err := adminClient.Get(ctx, client.ObjectKey{Namespace: namespace.Name, Name: host.identity.ByoHostName()}, &infrastructurev1beta1.ByoHost{})
+		Expect(apierrors.IsNotFound(err)).To(BeTrue(), "no ByoHost was created, got %v", err)
+	})
+
+	It("Should allow a host creating its ByoHost with an empty spec and stamp its identity", func() {
+		host := onboardHost()
+		byoHost := createByoHostAs(host, actAs(host))
+
+		got := &infrastructurev1beta1.ByoHost{}
+		err := adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Spec.Identity).To(Equal(host.identity.String()))
+	})
+
+	It("Should deny a host creating a ByoHost named for another host", func() {
+		first, second := onboardHost(), onboardHost()
+		clients := actAs(first)
+
+		byoHost := &infrastructurev1beta1.ByoHost{
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: second.identity.ByoHostName()},
+		}
+		err := clients.Client.Create(ctx, byoHost)
+
+		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf("admission webhook %q denied the request", byoHostWebhookName))))
+		Expect(err).To(MatchError(ContainSubstring("cannot create resource " + second.identity.ByoHostName())))
+	})
+
+	It("Should let the manager change the Secret references", func() {
+		host := onboardHost()
+		byoHost := createByoHostAs(host, actAs(host))
+
+		manager := managerClient()
+
+		current := &infrastructurev1beta1.ByoHost{}
+		err := adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+		Expect(err).NotTo(HaveOccurred())
+		patch := client.MergeFrom(current.DeepCopy())
+		for _, reference := range secretReferences {
+			*reference.field(&current.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "owned-" + reference.path}
+		}
+		err = manager.Patch(ctx, current, patch)
+		Expect(err).NotTo(HaveOccurred())
+
+		got := &infrastructurev1beta1.ByoHost{}
+		err = adminClient.Get(ctx, client.ObjectKeyFromObject(byoHost), got)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(got.Spec.BootstrapSecret).NotTo(BeNil())
+		Expect(got.Spec.InstallationSecret).NotTo(BeNil())
+		Expect(got.Spec.UninstallationSecret).NotTo(BeNil())
 	})
 })
