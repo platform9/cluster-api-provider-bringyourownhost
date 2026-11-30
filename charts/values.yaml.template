@@ -9,4 +9,5 @@ resources:
 byohostAgentHeartbeatTimeout: 120s
 bootstrapAPIServerURL: ""
 customerFQDNLabel: ""
+tenantRevokedAnnotation: ""
 bootstrapAPIServerHostTemplate: "byoh.k8s.{customerFqdn}"
