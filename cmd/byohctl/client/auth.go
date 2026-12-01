@@ -47,7 +47,7 @@ func (c *AuthClient) GetToken(username, password string) (string, error) {
 		"client_secret": {c.clientToken},
 		"username":      {username},
 		passwordKey:     {password},
-		"scope":         {"openid offline_access groups federated:id email"},
+		"scope":         {"openid groups federated:id email"},
 	}
 
 	//nolint:noctx // GetToken takes no context; changing its signature is out of scope

@@ -81,7 +81,7 @@ func TestNewAuthClient(t *testing.T) {
 		"client_secret": {authClient.clientToken},
 		"username":      {"testuser"},
 		passwordKey:     {"testpass"},
-		"scope":         {"openid offline_access groups federated:id email"},
+		"scope":         {"openid groups federated:id email"},
 	}
 
 	//nolint:noctx // test request against a local httptest server
