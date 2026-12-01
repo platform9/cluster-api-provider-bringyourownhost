@@ -13,6 +13,12 @@ if [ -f "$BUNDLE_PATH/containerd.tar" ]; then
   tar tf "$BUNDLE_PATH/containerd.tar" | xargs -n 1 echo '/' | sed 's/ //g'  | grep -e '[^/]$' | xargs rm -f
 fi
 
+## removing the apparmor profile
+if [ -f /etc/apparmor.d/cri-containerd.apparmor.d ]; then
+    apparmor_parser -R /etc/apparmor.d/cri-containerd.apparmor.d || true
+    rm -f /etc/apparmor.d/cri-containerd.apparmor.d
+fi
+
 ## removing deb packages
 for pkg in kubeadm kubelet kubectl kubernetes-cni cri-tools; do
     dpkg -l $pkg &>/dev/null && dpkg --purge $pkg || echo "Package $pkg not installed"
