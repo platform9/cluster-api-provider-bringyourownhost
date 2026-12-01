@@ -13,7 +13,10 @@ RUN apt-get update \
     # Ubuntu 26.04 doesn't put systemd on PATH, so fall back to its fixed location (also present on 22.04).
     && ln -s "$(which systemd || echo /lib/systemd/systemd)" /sbin/init
 
+COPY byohost-entrypoint.sh /byohost-entrypoint.sh
+RUN chmod 755 /byohost-entrypoint.sh
+
 FROM scratch
 COPY --from=build / /
 
-ENTRYPOINT ["/sbin/init"]
+ENTRYPOINT ["/byohost-entrypoint.sh"]
