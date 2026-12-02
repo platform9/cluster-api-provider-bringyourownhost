@@ -55,3 +55,4 @@ _artifacts
 
 # local git worktrees
 .worktrees/
+worktrees/
