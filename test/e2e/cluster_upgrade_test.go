@@ -21,19 +21,18 @@ import (
 var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 
 	var (
-		ctx                          context.Context
-		specName                     = "upgrade"
-		namespace                    *corev1.Namespace
-		cancelWatches                context.CancelFunc
-		clusterResources             *clusterctl.ApplyClusterTemplateAndWaitResult
-		byoHostCapacityPool          = 4
-		dockerClient                 *client.Client
-		hosts                        []byoHostHandle
-		allAgentLogFiles             []string
-		kubernetesVersionUpgradeFrom = getEnvOrDefault("E2E_K8S_VERSION_FROM", "v1.31.0")
-		kubernetesVersionUpgradeTo   = getEnvOrDefault("E2E_K8S_VERSION_TO", "v1.31.2")
-		etcdUpgradeVersion           = "3.5.15-0"
-		coreDNSUpgradeVersion        = "v1.11.3"
+		ctx                                                      context.Context
+		specName                                                 = "upgrade"
+		namespace                                                *corev1.Namespace
+		cancelWatches                                            context.CancelFunc
+		clusterResources                                         *clusterctl.ApplyClusterTemplateAndWaitResult
+		byoHostCapacityPool                                      = 4
+		dockerClient                                             *client.Client
+		hosts                                                    []byoHostHandle
+		allAgentLogFiles                                         []string
+		kubernetesVersionUpgradeFrom, kubernetesVersionUpgradeTo = upgradeVersions()
+		etcdUpgradeVersion                                       = "3.5.15-0"
+		coreDNSUpgradeVersion                                    = "v1.11.3"
 	)
 
 	BeforeEach(func() {
