@@ -182,9 +182,7 @@ jobs:
         path: _artifacts/
         retention-days: 5
 
-  # One check for the whole matrix: it lists every cell in a grid on the run's summary page, and fails
-  # if any cell failed. The per-cell names change with the matrix, so a branch protection rule can
-  # require this name instead.
+  # One check for the whole matrix: a grid of every cell on the run's summary page, red if any cell failed.
   e2e-summary:
     name: e2e-summary
     needs: [e2e-cells, e2e]

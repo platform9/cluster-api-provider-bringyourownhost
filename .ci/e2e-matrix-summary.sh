@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 set -Eeuo pipefail
 
-# e2e-matrix-summary.sh - turns the e2e matrix jobs of this workflow run into one markdown grid and
-# one pass/fail answer, so a reviewer sees the whole matrix in a single check.
+# e2e-matrix-summary.sh - turns the e2e matrix jobs of this workflow run into a markdown grid and
+# a single pass/fail exit status.
 #
 #   rows     Kubernetes versions, shown as "v1.36.7 (from v1.35.11)" when the cell has an upgrade
 #   columns  Ubuntu releases
@@ -16,13 +16,13 @@ set -Eeuo pipefail
 # Required env: MATRIX (the matrix JSON that e2e-matrix.sh printed), GITHUB_REPOSITORY, GITHUB_RUN_ID,
 # GH_TOKEN
 #
-# The functions below take JSON as arguments, so e2e-matrix-summary_test.sh can call them directly:
+# The functions take JSON as arguments, which is how e2e-matrix-summary_test.sh calls them:
 #   MATRIX_JSON  {"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7","kubernetes_upgrade_from":"v1.35.11"}]}
 #                (kubernetes_upgrade_from is optional)
 #   JOBS_JSON    [{"name":"e2e (26.04, v1.36.7)","conclusion":"success","html_url":"https://..."}]
 
 # fetch_jobs prints this run's jobs as one JSON array. gh api --paginate prints one object per
-# page, each holding a "jobs" array, so jq -s joins them.
+# page, each with a "jobs" array.
 fetch_jobs() {
   gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=latest" --paginate |
     jq -s '[.[].jobs[]]'
