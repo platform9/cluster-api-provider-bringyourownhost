@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +21,7 @@ func TestResolveE2EUbuntuVersion(t *testing.T) {
 		want      string
 		wantErr   string
 	}{
-		{name: "empty falls back to the default", requested: "", want: ubuntu22_04},
+		{name: "empty falls back to the default", requested: "", want: "26.04"},
 		{name: ubuntu22_04, requested: ubuntu22_04, want: ubuntu22_04},
 		{name: ubuntu26_04, requested: ubuntu26_04, want: ubuntu26_04},
 		{name: "unsupported release is rejected", requested: "24.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
@@ -70,7 +71,7 @@ func TestK8sBundleArchNames(t *testing.T) {
 		{name: "22.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu22_04, wantArch: archARM64, wantOSBundle: "Ubuntu_22.04_arm64"},
 		{name: "26.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu26_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
 		{name: "26.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu26_04, wantArch: archARM64, wantOSBundle: "Ubuntu_26.04_arm64"},
-		{name: "empty version defaults to 22.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},
+		{name: "empty version defaults to 26.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
 		{name: "unsupported arch", goarch: "s390x", ubuntuVersion: ubuntu26_04, wantErr: "unsupported GOARCH"},
 		{name: "unsupported ubuntu", goarch: archAMD64, ubuntuVersion: "18.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
 	}
@@ -116,6 +117,7 @@ func TestUpgradeVersions(t *testing.T) {
 		name     string
 		from     string
 		to       string
+		unset    bool
 		wantFrom string
 		wantTo   string
 	}{
@@ -137,12 +139,28 @@ func TestUpgradeVersions(t *testing.T) {
 			wantFrom: "v1.31.0",
 			wantTo:   "v1.36.7",
 		},
+		{
+			name:     "only from set keeps the default to",
+			from:     "v1.35.11",
+			wantFrom: "v1.35.11",
+			wantTo:   "v1.31.2",
+		},
+		{
+			name:     "unset env uses the defaults",
+			unset:    true,
+			wantFrom: "v1.31.0",
+			wantTo:   "v1.31.2",
+		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(upgradeFromEnvVar, tc.from)
 			t.Setenv(upgradeToEnvVar, tc.to)
+			if tc.unset {
+				require.NoError(t, os.Unsetenv(upgradeFromEnvVar))
+				require.NoError(t, os.Unsetenv(upgradeToEnvVar))
+			}
 
 			from, to := upgradeVersions()
 

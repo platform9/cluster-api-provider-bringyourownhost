@@ -18,6 +18,11 @@ cell() {
   jq -cn --arg ubuntu "$1" --arg kubernetes "$2" '{ubuntu: $ubuntu, kubernetes: $kubernetes}'
 }
 
+# pr_cells prints the cell run for pull requests and ci-* tags.
+pr_cells() {
+  cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}"
+}
+
 main() {
   local event=${GITHUB_EVENT_NAME:?GITHUB_EVENT_NAME is required}
   local ref=${GITHUB_REF:-}
@@ -25,7 +30,7 @@ main() {
 
   case "${event}" in
   pull_request)
-    cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")
+    cells+=("$(pr_cells)")
     ;;
   push)
     case "${ref}" in
@@ -33,7 +38,7 @@ main() {
       cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")
       ;;
     refs/tags/ci-*)
-      cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")
+      cells+=("$(pr_cells)")
       ;;
     *)
       echo "no e2e matrix for push to ${ref}" >&2

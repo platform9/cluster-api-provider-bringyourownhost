@@ -51,6 +51,9 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
+    - name: Test e2e cell selection
+      run: bash .ci/e2e-matrix_test.sh
+
     - name: Select e2e cells
       id: cells
       env:

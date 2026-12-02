@@ -28,11 +28,11 @@ const (
 	// e2eUbuntuVersionEnvVar selects the Ubuntu release of the e2e BYO host image
 	// (test/e2e/BYOHDockerFile, built with BASE_IMAGE=ubuntu:$E2E_UBUNTU_VERSION by
 	// `make prepare-byoh-docker-host-image`) and therefore the OS bundle the k8s bundle is built and
-	// tagged for. Unset means defaultE2EUbuntuVersion; Ubuntu 26.04 is opt-in.
+	// tagged for. Unset means defaultE2EUbuntuVersion.
 	e2eUbuntuVersionEnvVar = "E2E_UBUNTU_VERSION"
 	// defaultE2EUbuntuVersion is the Ubuntu release the e2e suite runs on unless E2E_UBUNTU_VERSION
 	// says otherwise; it must match the Makefile's E2E_UBUNTU_VERSION default.
-	defaultE2EUbuntuVersion = ubuntu22_04
+	defaultE2EUbuntuVersion = ubuntu26_04
 	ubuntu22_04             = "22.04"
 	ubuntu26_04             = "26.04"
 
@@ -133,7 +133,8 @@ func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch
 	return nil
 }
 
-// upgradeVersions returns the Kubernetes versions the upgrade specs start on and upgrade to.
+// upgradeVersions returns the upgrade specs' start and target versions. An unset or empty env var
+// falls back to its default.
 func upgradeVersions() (from, to string) {
 	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
 }
@@ -159,7 +160,7 @@ var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu26_04}
 
 // e2eUbuntuVersion returns the Ubuntu release of the e2e BYO host image: E2E_UBUNTU_VERSION if
 // set, else defaultE2EUbuntuVersion. An unsupported value is an error rather than a silent
-// fallback, so a typo can't quietly run the 22.04 suite while claiming to cover another release.
+// fallback, so a typo can't quietly run the default suite while claiming to cover another release.
 func e2eUbuntuVersion() (string, error) {
 	return resolveE2EUbuntuVersion(os.Getenv(e2eUbuntuVersionEnvVar))
 }
