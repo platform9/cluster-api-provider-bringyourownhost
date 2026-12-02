@@ -146,8 +146,7 @@ func upgradeVersions() (from, to string) {
 	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
 }
 
-// upgradeImageTags returns the etcd and CoreDNS image tags the upgrade specs wait for. An unset or
-// empty env var falls back to its default.
+// upgradeImageTags returns the etcd and CoreDNS image tags the upgrade specs wait for.
 func upgradeImageTags() (etcd, coreDNS string) {
 	return getEnvOrDefault(upgradeEtcdEnvVar, defaultUpgradeEtcd), getEnvOrDefault(upgradeCoreDNSEnvVar, defaultUpgradeCoreDNS)
 }

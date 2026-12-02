@@ -140,9 +140,9 @@ func TestUpgradeVersions(t *testing.T) {
 		},
 		{
 			name:     "only to set keeps the default from",
-			to:       "v1.35.11",
+			to:       "v1.34.13",
 			wantFrom: "v1.35.11",
-			wantTo:   "v1.35.11",
+			wantTo:   "v1.34.13",
 		},
 		{
 			name:     "only from set keeps the default to",
@@ -212,7 +212,7 @@ func loadPullRequestCell(t *testing.T) e2eMatrixCell {
 
 	version := matrix.PullRequest.Kubernetes[0]
 	details, ok := matrix.Kubernetes[version]
-	require.True(t, ok, "kubernetes in .ci/e2e-matrix.json has no row for %s", version)
+	require.True(t, ok, "kubernetes in .ci/e2e-matrix.json has no row for %q", version)
 	return e2eMatrixCell{
 		ubuntu:      matrix.PullRequest.Ubuntu[0],
 		kubernetes:  version,
