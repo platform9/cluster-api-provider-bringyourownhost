@@ -66,11 +66,11 @@ render_summary() {
       "|---|\($ubuntus | map("---|") | join(""))",
       ($versions[] as $version
         | [$cells[] | select(.kubernetes == $version)] as $row
-        | ($row[0].upgrade_from | if . then "\($version) (from \(.))" else $version end) as $label
+        | ($row[0].upgrade_from | if . then "\($version) (from \(.))" else $version end) as $row_name
         | ($ubuntus | map(. as $ubuntu
             | [$row[] | select(.ubuntu == $ubuntu)] | first | if . then cell_text else "" end)
           | join(" | ")) as $texts
-        | "| \($label) | \($texts) |")'
+        | "| \($row_name) | \($texts) |")'
 }
 
 main() {

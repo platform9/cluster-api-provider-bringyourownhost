@@ -5,13 +5,16 @@ set -Eeuo pipefail
 
 # e2e-matrix_test.sh - runs e2e-matrix.sh once per event and compares the matrix it prints and the
 # line it appends to $GITHUB_OUTPUT against literal expectations. It also checks that the manual
-# dispatch choices in e2e.yml match e2e-matrix.json. Exits non-zero if any check fails.
+# dispatch choices in e2e.yml match e2e-matrix.json, that the e2e job name is the one
+# e2e-matrix-summary.sh matches on, and that the Makefile's default Ubuntu release is the
+# pull_request one. Exits non-zero if any check fails.
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly SCRIPT_DIR
 readonly SCRIPT="${SCRIPT_DIR}/e2e-matrix.sh"
 readonly MATRIX_FILE="${SCRIPT_DIR}/e2e-matrix.json"
 readonly WORKFLOW="${SCRIPT_DIR}/../.github/workflows/e2e.yml"
+readonly MAKEFILE="${SCRIPT_DIR}/../Makefile"
 
 failures=0
 
@@ -74,6 +77,16 @@ check_same_list() {
   fi
 }
 
+# check_equal NAME ACTUAL EXPECTED passes when the two values are equal.
+check_equal() {
+  local name=$1 actual=$2 expected=$3
+  if [[ "${actual}" == "${expected}" ]]; then
+    pass "${name}"
+  else
+    fail "${name}" "got ${actual}, want ${expected}"
+  fi
+}
+
 main() {
   local pr_cell='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"}]}'
 
@@ -89,6 +102,12 @@ main() {
 
   check_same_list "dispatch ubuntu options match main.ubuntu" \
     '.on.workflow_dispatch.inputs.ubuntu_version.options' '.main.ubuntu'
+  # shellcheck disable=SC2016 # the ${{ }} expressions are literal text, not shell expansions
+  check_equal "e2e job name matches what e2e-matrix-summary.sh looks up" \
+    "$(yq '.jobs.e2e.name' "${WORKFLOW}")" 'e2e (${{ matrix.ubuntu }}, ${{ matrix.kubernetes }})'
+  check_equal "Makefile E2E_UBUNTU_VERSION default is the pull_request Ubuntu release" \
+    "$(sed -n 's/^E2E_UBUNTU_VERSION ?= *//p' "${MAKEFILE}")" \
+    "$(jq -r '.pull_request.ubuntu[0]' "${MATRIX_FILE}")"
 
   if [[ ${failures} -ne 0 ]]; then
     printf '%s case(s) failed\n' "${failures}" >&2

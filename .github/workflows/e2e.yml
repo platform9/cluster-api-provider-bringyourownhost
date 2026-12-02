@@ -74,6 +74,7 @@ jobs:
       run: bash .ci/e2e-matrix.sh
 
   e2e:
+    # e2e-matrix-summary.sh finds each cell's job by this name format.
     name: e2e (${{ matrix.ubuntu }}, ${{ matrix.kubernetes }})
     needs: e2e-cells
     if: ${{ !github.event.pull_request.draft }}

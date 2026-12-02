@@ -133,8 +133,7 @@ func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch
 	return nil
 }
 
-// upgradeVersions returns the upgrade specs' start and target versions. An unset or empty env var
-// falls back to its default.
+// upgradeVersions returns the upgrade specs' start and target versions.
 func upgradeVersions() (from, to string) {
 	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
 }

@@ -71,8 +71,9 @@ E2E_UBUNTU_VERSION=22.04 GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
 
 The image keeps the `byoh/node:e2e` tag, so rebuild it (`make prepare-byoh-docker-host-image
 E2E_UBUNTU_VERSION=...`, which `test-e2e` does for you) after changing the version. In CI, the `e2e-suite`
-workflow runs a matrix: pull requests and `ci-*` tags run Ubuntu 26.04 with Kubernetes v1.36.7, and a
-manual run picks one cell through its `ubuntu_version` and `kubernetes_version` inputs.
+workflow runs a matrix: pull requests, pushes to main and `ci-*` tags run Ubuntu 26.04 with Kubernetes v1.36.7. A manual run
+picks one cell through its `ubuntu_version` and `kubernetes_version` inputs, or runs the whole main set
+with `cells: main`.
 
 ### Known gotchas
 
