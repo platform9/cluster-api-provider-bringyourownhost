@@ -43,8 +43,15 @@ const (
 	upgradeFromEnvVar = "E2E_K8S_VERSION_FROM"
 	upgradeToEnvVar   = "E2E_K8S_VERSION_TO"
 	// defaultUpgradeFrom and defaultUpgradeTo apply when the env vars are unset or empty.
-	defaultUpgradeFrom = "v1.31.0"
-	defaultUpgradeTo   = "v1.31.2"
+	defaultUpgradeFrom = "v1.35.11"
+	defaultUpgradeTo   = "v1.36.7"
+
+	// upgradeEtcdEnvVar and upgradeCoreDNSEnvVar set the etcd and CoreDNS image tags the upgrade specs
+	// wait for after the control plane upgrade. The defaults are the kubeadm defaults of defaultUpgradeTo.
+	upgradeEtcdEnvVar     = "E2E_ETCD_VERSION_TO"
+	upgradeCoreDNSEnvVar  = "E2E_COREDNS_VERSION_TO"
+	defaultUpgradeEtcd    = "3.6.8-0"
+	defaultUpgradeCoreDNS = "v1.14.2"
 
 	archAMD64 = "amd64"
 	archARM64 = "arm64"
@@ -138,6 +145,12 @@ func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch
 // falls back to its default.
 func upgradeVersions() (from, to string) {
 	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
+}
+
+// upgradeImageTags returns the etcd and CoreDNS image tags the upgrade specs wait for. An unset or
+// empty env var falls back to its default.
+func upgradeImageTags() (etcd, coreDNS string) {
+	return getEnvOrDefault(upgradeEtcdEnvVar, defaultUpgradeEtcd), getEnvOrDefault(upgradeCoreDNSEnvVar, defaultUpgradeCoreDNS)
 }
 
 // dedupeStrings drops repeats while preserving first-seen order (e.g. when the cluster's starting

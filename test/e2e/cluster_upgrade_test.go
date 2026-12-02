@@ -21,19 +21,18 @@ import (
 var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 
 	var kubernetesVersionUpgradeFrom, kubernetesVersionUpgradeTo = upgradeVersions()
+	var etcdUpgradeVersion, coreDNSUpgradeVersion = upgradeImageTags()
 
 	var (
-		ctx                   context.Context
-		specName              = "upgrade"
-		namespace             *corev1.Namespace
-		cancelWatches         context.CancelFunc
-		clusterResources      *clusterctl.ApplyClusterTemplateAndWaitResult
-		byoHostCapacityPool   = 4
-		dockerClient          *client.Client
-		hosts                 []byoHostHandle
-		allAgentLogFiles      []string
-		etcdUpgradeVersion    = "3.5.15-0"
-		coreDNSUpgradeVersion = "v1.11.3"
+		ctx                 context.Context
+		specName            = "upgrade"
+		namespace           *corev1.Namespace
+		cancelWatches       context.CancelFunc
+		clusterResources    *clusterctl.ApplyClusterTemplateAndWaitResult
+		byoHostCapacityPool = 4
+		dockerClient        *client.Client
+		hosts               []byoHostHandle
+		allAgentLogFiles    []string
 	)
 
 	BeforeEach(func() {
@@ -59,14 +58,16 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		setControlPlaneIP(ctx, dockerClient)
 		applyClusterAndWait(ctx, namespace.Name, clusterName, specName, kubernetesVersionUpgradeFrom, clusterctl.DefaultFlavor, 1, 1, clusterResources)
 
+		// The tags are the target release's kubeadm defaults, and the framework waits for both after the
+		// upgrade.
 		By("Upgrading the control plane")
 		framework.UpgradeControlPlaneAndWaitForUpgrade(ctx, framework.UpgradeControlPlaneAndWaitForUpgradeInput{
 			ClusterProxy:                bootstrapClusterProxy,
 			Cluster:                     clusterResources.Cluster,
 			ControlPlane:                clusterResources.ControlPlane,
+			KubernetesUpgradeVersion:    kubernetesVersionUpgradeTo,
 			EtcdImageTag:                etcdUpgradeVersion,
 			DNSImageTag:                 coreDNSUpgradeVersion,
-			KubernetesUpgradeVersion:    kubernetesVersionUpgradeTo,
 			WaitForMachinesToBeUpgraded: e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
 			WaitForKubeProxyUpgrade:     e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
 			WaitForDNSUpgrade:           e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
