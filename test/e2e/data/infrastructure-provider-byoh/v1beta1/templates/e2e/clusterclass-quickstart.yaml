@@ -57,6 +57,12 @@ spec:
         openAPIV3Schema:
           type: string
           default: "v1.11.1"
+    - name: etcdImageTag
+      required: true
+      schema:
+        openAPIV3Schema:
+          type: string
+          default: "3.5.24-0"
   patches:
     - name: bundleLookupBaseRegistry
       description: "Sets the bundleLookupBaseRegistry used for the BYOCluster."
@@ -111,6 +117,19 @@ spec:
               path: "/spec/template/spec/kubeadmConfigSpec/clusterConfiguration/dns/imageTag"
               valueFrom:
                 variable: coreDNSImageTag
+    - name: etcdImageTag
+      description: "Sets the etcd image tag so CAPI's upgrade test helper can patch it."
+      definitions:
+        - selector:
+            apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+            kind: KubeadmControlPlaneTemplate
+            matchResources:
+              controlPlane: true
+          jsonPatches:
+            - op: replace
+              path: "/spec/template/spec/kubeadmConfigSpec/clusterConfiguration/etcd/local/imageTag"
+              valueFrom:
+                variable: etcdImageTag
 ---
 kind: KubeadmControlPlaneTemplate
 apiVersion: controlplane.cluster.x-k8s.io/v1beta1
@@ -196,6 +215,9 @@ spec:
               enable-hostpath-provisioner: "true"
           dns:
             imageTag: v1.11.1
+          etcd:
+            local:
+              imageTag: 3.5.24-0
         files:
           - owner: root:root
             path: /etc/kubernetes/manifests/kube-vip.yaml
