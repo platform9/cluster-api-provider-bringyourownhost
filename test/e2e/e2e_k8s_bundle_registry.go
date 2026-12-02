@@ -36,6 +36,15 @@ const (
 	ubuntu22_04             = "22.04"
 	ubuntu26_04             = "26.04"
 
+	// upgradeFromEnvVar and upgradeToEnvVar set the Kubernetes versions the two upgrade specs start
+	// on and upgrade to. The suite builds a bundle for each, since a host can only install a version
+	// that has a bundle in the registry.
+	upgradeFromEnvVar = "E2E_K8S_VERSION_FROM"
+	upgradeToEnvVar   = "E2E_K8S_VERSION_TO"
+	// defaultUpgradeFrom and defaultUpgradeTo apply when the env vars are unset or empty.
+	defaultUpgradeFrom = "v1.31.0"
+	defaultUpgradeTo   = "v1.31.2"
+
 	archAMD64 = "amd64"
 	archARM64 = "arm64"
 	// k8sBundleContainerdVersion is independent of the requested Kubernetes version -- see
@@ -122,6 +131,11 @@ func buildAndPushK8sBundle(ctx context.Context, repoRoot, imgpkgPath, debianArch
 		return fmt.Errorf("failed to push local k8s bundle %s: %w\n%s", k8sVersion, err, output)
 	}
 	return nil
+}
+
+// upgradeVersions returns the Kubernetes versions the upgrade specs start on and upgrade to.
+func upgradeVersions() (from, to string) {
+	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
 }
 
 // dedupeStrings drops repeats while preserving first-seen order (e.g. when the cluster's starting

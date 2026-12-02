@@ -110,3 +110,44 @@ func TestK8sBundleArchNamesMatchInstallerRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeVersions(t *testing.T) {
+	testCases := []struct {
+		name     string
+		from     string
+		to       string
+		wantFrom string
+		wantTo   string
+	}{
+		{
+			name:     "empty env uses the defaults",
+			wantFrom: "v1.31.0",
+			wantTo:   "v1.31.2",
+		},
+		{
+			name:     "set env overrides both",
+			from:     "v1.35.11",
+			to:       "v1.36.7",
+			wantFrom: "v1.35.11",
+			wantTo:   "v1.36.7",
+		},
+		{
+			name:     "only to set keeps the default from",
+			to:       "v1.36.7",
+			wantFrom: "v1.31.0",
+			wantTo:   "v1.36.7",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(upgradeFromEnvVar, tc.from)
+			t.Setenv(upgradeToEnvVar, tc.to)
+
+			from, to := upgradeVersions()
+
+			assert.Equal(t, tc.wantFrom, from)
+			assert.Equal(t, tc.wantTo, to)
+		})
+	}
+}
