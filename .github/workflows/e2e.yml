@@ -23,21 +23,49 @@ on:
   workflow_dispatch:
     inputs:
       ubuntu_version:
-        description: 'Ubuntu release of the e2e BYO host image (22.04 is what push/PR runs always use)'
+        description: 'Ubuntu release of the e2e BYO host image'
         type: choice
         options:
-          - '22.04'
           - '26.04'
-        default: '22.04'
+        default: '26.04'
+      kubernetes_version:
+        description: 'Kubernetes version the e2e workload clusters run'
+        type: choice
+        options:
+          - 'v1.34.13'
+          - 'v1.35.11'
+          - 'v1.36.7'
+        default: 'v1.36.7'
 
 permissions:
   contents: read
   actions: read
 
 jobs:
-  e2e:
+  e2e-cells:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.cells.outputs.matrix }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Select e2e cells
+      id: cells
+      env:
+        INPUT_UBUNTU_VERSION: ${{ inputs.ubuntu_version }}
+        INPUT_KUBERNETES_VERSION: ${{ inputs.kubernetes_version }}
+      run: bash .ci/e2e-matrix.sh
+
+  e2e:
+    name: e2e (${{ matrix.ubuntu }}, ${{ matrix.kubernetes }})
+    needs: e2e-cells
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.e2e-cells.outputs.matrix) }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -126,15 +154,16 @@ jobs:
     - name: Run e2e tests
       env:
         SKIP_BUILD: ${{ github.event_name != 'workflow_dispatch' && '1' || '' }}
-        # push/PR always run on 22.04; only a manual dispatch can opt in to 26.04.
-        E2E_UBUNTU_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.ubuntu_version || '22.04' }}
+        # KUBERNETES_VERSION overrides test/e2e/config/provider.yaml, and so would an empty value, so every cell sets both.
+        E2E_UBUNTU_VERSION: ${{ matrix.ubuntu }}
+        KUBERNETES_VERSION: ${{ matrix.kubernetes }}
       run: yes | GINKGO_NODES=3 make test-e2e
 
     - name: Upload e2e artifacts
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: e2e-artifacts
+        name: e2e-artifacts-${{ matrix.ubuntu }}-${{ matrix.kubernetes }}
         path: _artifacts/
         retention-days: 5
 
