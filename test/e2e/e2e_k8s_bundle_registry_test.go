@@ -22,8 +22,9 @@ func TestResolveE2EUbuntuVersion(t *testing.T) {
 	}{
 		{name: "empty falls back to the default", requested: "", want: ubuntu22_04},
 		{name: ubuntu22_04, requested: ubuntu22_04, want: ubuntu22_04},
+		{name: ubuntu24_04, requested: ubuntu24_04, want: ubuntu24_04},
 		{name: ubuntu26_04, requested: ubuntu26_04, want: ubuntu26_04},
-		{name: "unsupported release is rejected", requested: "24.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
+		{name: "unsupported release is rejected", requested: "25.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
 		{name: "point release is rejected", requested: "26.04.1", wantErr: "unsupported E2E_UBUNTU_VERSION"},
 	}
 
@@ -68,6 +69,8 @@ func TestK8sBundleArchNames(t *testing.T) {
 	}{
 		{name: "22.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu22_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},
 		{name: "22.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu22_04, wantArch: archARM64, wantOSBundle: "Ubuntu_22.04_arm64"},
+		{name: "24.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu24_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_24.04_x86-64"},
+		{name: "24.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu24_04, wantArch: archARM64, wantOSBundle: "Ubuntu_24.04_arm64"},
 		{name: "26.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu26_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
 		{name: "26.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu26_04, wantArch: archARM64, wantOSBundle: "Ubuntu_26.04_arm64"},
 		{name: "empty version defaults to 22.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},

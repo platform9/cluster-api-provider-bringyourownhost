@@ -31,6 +31,7 @@ main() {
     case "${ref}" in
     refs/heads/main)
       cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")
+      cells+=("$(cell 24.04 "${DEFAULT_KUBERNETES}")")
       ;;
     refs/tags/ci-*)
       cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")

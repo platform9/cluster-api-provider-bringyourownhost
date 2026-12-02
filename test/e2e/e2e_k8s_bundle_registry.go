@@ -28,12 +28,13 @@ const (
 	// e2eUbuntuVersionEnvVar selects the Ubuntu release of the e2e BYO host image
 	// (test/e2e/BYOHDockerFile, built with BASE_IMAGE=ubuntu:$E2E_UBUNTU_VERSION by
 	// `make prepare-byoh-docker-host-image`) and therefore the OS bundle the k8s bundle is built and
-	// tagged for. Unset means defaultE2EUbuntuVersion; Ubuntu 26.04 is opt-in.
+	// tagged for. Unset means defaultE2EUbuntuVersion; 24.04 and 26.04 are opt-in.
 	e2eUbuntuVersionEnvVar = "E2E_UBUNTU_VERSION"
 	// defaultE2EUbuntuVersion is the Ubuntu release the e2e suite runs on unless E2E_UBUNTU_VERSION
 	// says otherwise; it must match the Makefile's E2E_UBUNTU_VERSION default.
 	defaultE2EUbuntuVersion = ubuntu22_04
 	ubuntu22_04             = "22.04"
+	ubuntu24_04             = "24.04"
 	ubuntu26_04             = "26.04"
 
 	// upgradeFromEnvVar and upgradeToEnvVar set the Kubernetes versions the two upgrade specs start
@@ -155,7 +156,7 @@ func dedupeStrings(values []string) []string {
 // supportedE2EUbuntuVersions lists the Ubuntu releases the e2e BYO host image can be built for.
 // Each needs matching AddOsFilter/AddBundleInstaller wiring in installer/registry.go's
 // GetSupportedRegistry() and a case arm in .ci/build-push-bundle.sh.
-var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu26_04}
+var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu24_04, ubuntu26_04}
 
 // e2eUbuntuVersion returns the Ubuntu release of the e2e BYO host image: E2E_UBUNTU_VERSION if
 // set, else defaultE2EUbuntuVersion. An unsupported value is an error rather than a silent
@@ -178,7 +179,7 @@ func resolveE2EUbuntuVersion(requested string) (string, error) {
 		e2eUbuntuVersionEnvVar, requested, strings.Join(supportedE2EUbuntuVersions, ", "))
 }
 
-// k8sBundleArchNames maps a Go GOARCH and Ubuntu release (e.g. "22.04", "26.04") to the Debian
+// k8sBundleArchNames maps a Go GOARCH and Ubuntu release (e.g. "22.04", "24.04", "26.04") to the Debian
 // architecture name (for apt/containerd downloads) and the OS-bundle name
 // installer/registry.go's GetSupportedRegistry() resolves BYO hosts to (for the imgpkg tag), e.g.
 // Ubuntu_26.04_x86-64 or Ubuntu_26.04_arm64. Only the two architectures registry.go wires up for
