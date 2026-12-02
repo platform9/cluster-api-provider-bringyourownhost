@@ -4,11 +4,14 @@
 set -Eeuo pipefail
 
 # e2e-matrix_test.sh - runs e2e-matrix.sh once per event and compares the matrix it prints and the
-# line it appends to $GITHUB_OUTPUT against literal expectations. Exits non-zero if any case fails.
+# line it appends to $GITHUB_OUTPUT against literal expectations. It also checks that the manual
+# dispatch choices in e2e.yml match e2e-matrix.json. Exits non-zero if any check fails.
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly SCRIPT_DIR
 readonly SCRIPT="${SCRIPT_DIR}/e2e-matrix.sh"
+readonly MATRIX_FILE="${SCRIPT_DIR}/e2e-matrix.json"
+readonly WORKFLOW="${SCRIPT_DIR}/../.github/workflows/e2e.yml"
 
 failures=0
 
@@ -56,6 +59,20 @@ run_case() {
   rm -f "${out_file}"
 }
 
+# check_same_list NAME WORKFLOW_PATH MATRIX_PATH compares a list in e2e.yml (read with yq, as JSON) with
+# a list in e2e-matrix.json. Order does not matter.
+check_same_list() {
+  local name=$1 workflow_path=$2 matrix_path=$3
+  local in_workflow in_matrix
+  in_workflow=$(yq -o=json -I0 "${workflow_path} | sort" "${WORKFLOW}")
+  in_matrix=$(jq -c "${matrix_path} | sort" "${MATRIX_FILE}")
+  if [[ "${in_workflow}" == "${in_matrix}" ]]; then
+    pass "${name}"
+  else
+    fail "${name}" "e2e.yml has ${in_workflow}, e2e-matrix.json has ${in_matrix}"
+  fi
+}
+
 main() {
   local pr_cell='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"}]}'
 
@@ -66,6 +83,9 @@ main() {
     '{"include":[{"ubuntu":"22.04","kubernetes":"v1.35.11"}]}'
   run_case "push to a feature branch" push refs/heads/feature/x "" "" ""
   run_case "unknown event" schedule "" "" "" ""
+
+  check_same_list "dispatch ubuntu options match main.ubuntu" \
+    '.on.workflow_dispatch.inputs.ubuntu_version.options' '.main.ubuntu'
 
   if [[ ${failures} -ne 0 ]]; then
     printf '%s case(s) failed\n' "${failures}" >&2

@@ -1,0 +1,4 @@
+{
+  "pull_request": { "ubuntu": ["26.04"], "kubernetes": ["v1.36.7"] },
+  "main":         { "ubuntu": ["26.04"], "kubernetes": ["v1.36.7"] }
+}

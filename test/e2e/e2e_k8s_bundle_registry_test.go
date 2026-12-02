@@ -5,7 +5,9 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -168,4 +170,35 @@ func TestUpgradeVersions(t *testing.T) {
 			assert.Equal(t, tc.wantTo, to)
 		})
 	}
+}
+
+// e2eMatrixSet is one set in .ci/e2e-matrix.json: the cells are every Ubuntu release against every
+// Kubernetes version.
+type e2eMatrixSet struct {
+	Ubuntu     []string `json:"ubuntu"`
+	Kubernetes []string `json:"kubernetes"`
+}
+
+// loadPullRequestSet reads the set CI runs for pull requests, which local runs default to.
+func loadPullRequestSet(t *testing.T) e2eMatrixSet {
+	t.Helper()
+	repoRoot, err := resolveRepoRoot(t.Context())
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(repoRoot, ".ci", "e2e-matrix.json"))
+	require.NoError(t, err)
+
+	var matrix struct {
+		PullRequest e2eMatrixSet `json:"pull_request"`
+	}
+	err = json.Unmarshal(data, &matrix)
+	require.NoError(t, err)
+	return matrix.PullRequest
+}
+
+func TestDefaultsMatchPullRequestCell(t *testing.T) {
+	pullRequest := loadPullRequestSet(t)
+
+	require.Len(t, pullRequest.Ubuntu, 1, "the pull_request set in .ci/e2e-matrix.json must be one cell")
+	assert.Equal(t, pullRequest.Ubuntu[0], defaultE2EUbuntuVersion,
+		"defaultE2EUbuntuVersion must equal pull_request.ubuntu in .ci/e2e-matrix.json")
 }

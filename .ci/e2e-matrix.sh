@@ -6,39 +6,36 @@ set -Eeuo pipefail
 # e2e-matrix.sh - prints the e2e matrix as JSON: {"include":[{"ubuntu":...,"kubernetes":...}]}
 # and appends "matrix=<json>" to $GITHUB_OUTPUT (if set).
 #
+# The data lives in e2e-matrix.json. Each event runs one set from it, and a set is a cross
+# product: every "ubuntu" release against every "kubernetes" version.
+#   pull_request and ci-* tags  run the "pull_request" set.
+#   push to main                runs the "main" set.
+#   workflow_dispatch           runs one cell, from the dispatch inputs.
+#
 # Required env: GITHUB_EVENT_NAME
 # Required env for push events: GITHUB_REF
 # Required env for workflow_dispatch: INPUT_UBUNTU_VERSION, INPUT_KUBERNETES_VERSION
 
-readonly DEFAULT_UBUNTU=26.04
-readonly DEFAULT_KUBERNETES=v1.36.7
-
-# cell prints one matrix entry as a JSON object.
-cell() {
-  jq -cn --arg ubuntu "$1" --arg kubernetes "$2" '{ubuntu: $ubuntu, kubernetes: $kubernetes}'
-}
-
-# pr_cells prints the cell run for pull requests and ci-* tags.
-pr_cells() {
-  cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}"
-}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly SCRIPT_DIR
+readonly MATRIX_FILE="${SCRIPT_DIR}/e2e-matrix.json"
 
 main() {
   local event=${GITHUB_EVENT_NAME:?GITHUB_EVENT_NAME is required}
   local ref=${GITHUB_REF:-}
-  local cells=()
+  local set
 
   case "${event}" in
   pull_request)
-    cells+=("$(pr_cells)")
+    set=$(jq -c '.pull_request' "${MATRIX_FILE}")
     ;;
   push)
     case "${ref}" in
     refs/heads/main)
-      cells+=("$(cell "${DEFAULT_UBUNTU}" "${DEFAULT_KUBERNETES}")")
+      set=$(jq -c '.main' "${MATRIX_FILE}")
       ;;
     refs/tags/ci-*)
-      cells+=("$(pr_cells)")
+      set=$(jq -c '.pull_request' "${MATRIX_FILE}")
       ;;
     *)
       echo "no e2e matrix for push to ${ref}" >&2
@@ -47,8 +44,10 @@ main() {
     esac
     ;;
   workflow_dispatch)
-    cells+=("$(cell "${INPUT_UBUNTU_VERSION:?INPUT_UBUNTU_VERSION is required}" \
-      "${INPUT_KUBERNETES_VERSION:?INPUT_KUBERNETES_VERSION is required}")")
+    set=$(jq -cn \
+      --arg ubuntu "${INPUT_UBUNTU_VERSION:?INPUT_UBUNTU_VERSION is required}" \
+      --arg kubernetes "${INPUT_KUBERNETES_VERSION:?INPUT_KUBERNETES_VERSION is required}" \
+      '{ubuntu: [$ubuntu], kubernetes: [$kubernetes]}')
     ;;
   *)
     echo "no e2e matrix for event ${event}" >&2
@@ -57,7 +56,12 @@ main() {
   esac
 
   local matrix
-  matrix=$(printf '%s\n' "${cells[@]}" | jq -cs '{include: .}')
+  matrix=$(jq -cn --argjson set "${set}" '
+    {include: [
+      $set.ubuntu[] as $ubuntu
+      | $set.kubernetes[] as $kubernetes
+      | {ubuntu: $ubuntu, kubernetes: $kubernetes}
+    ]}')
   echo "${matrix}"
   if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     echo "matrix=${matrix}" >>"${GITHUB_OUTPUT}"
