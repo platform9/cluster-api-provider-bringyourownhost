@@ -60,7 +60,7 @@ changes it warns about land inside the disposable container, not on your Mac.
 
 ### Running e2e on another Ubuntu release
 
-The e2e BYO host image is Ubuntu 26.04 by default. Set `E2E_UBUNTU_VERSION` (`22.04` or `26.04`)
+The e2e BYO host image is Ubuntu 26.04 by default. Set `E2E_UBUNTU_VERSION` (`22.04`, `24.04` or `26.04`)
 to build it on another release; the suite then builds and serves the matching
 `Ubuntu_<version>_<arch>` k8s bundle itself:
 

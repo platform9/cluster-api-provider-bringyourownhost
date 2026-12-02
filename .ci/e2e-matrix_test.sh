@@ -89,13 +89,16 @@ check_equal() {
 
 main() {
   local pr_cell='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"}]}'
+  local main_cells='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"},{"ubuntu":"24.04","kubernetes":"v1.36.7"}]}'
 
   run_case "pull_request" pull_request "" "" "" "" "${pr_cell}"
-  run_case "push main" push refs/heads/main "" "" "" "${pr_cell}"
+  run_case "push main" push refs/heads/main "" "" "" "${main_cells}"
   run_case "push ci tag" push refs/tags/ci-1234 "" "" "" "${pr_cell}"
-  run_case "dispatch one cell" workflow_dispatch "" one 22.04 v1.35.11 \
+  run_case "dispatch one cell, 22.04" workflow_dispatch "" one 22.04 v1.35.11 \
     '{"include":[{"ubuntu":"22.04","kubernetes":"v1.35.11"}]}'
-  run_case "dispatch main set" workflow_dispatch "" main "" "" "${pr_cell}"
+  run_case "dispatch one cell, 24.04" workflow_dispatch "" one 24.04 v1.36.7 \
+    '{"include":[{"ubuntu":"24.04","kubernetes":"v1.36.7"}]}'
+  run_case "dispatch main set" workflow_dispatch "" main "" "" "${main_cells}"
   run_case "dispatch with unknown cells" workflow_dispatch "" all "" "" ""
   run_case "push to a feature branch" push refs/heads/feature/x "" "" "" ""
   run_case "unknown event" schedule "" "" "" "" ""
