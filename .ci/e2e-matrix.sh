@@ -49,7 +49,7 @@ main() {
     ;;
   push)
     case "${ref}" in
-    refs/heads/main)
+    refs/heads/main | refs/tags/ci-*)
       local ubuntu kubernetes
       for ubuntu in 26.04 24.04; do
         for kubernetes in v1.36.7 v1.35.11 v1.34.13; do
