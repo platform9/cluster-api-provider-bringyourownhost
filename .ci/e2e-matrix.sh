@@ -10,11 +10,13 @@ set -Eeuo pipefail
 # product: every "ubuntu" release against every "kubernetes" version.
 #   pull_request and ci-* tags  run the "pull_request" set.
 #   push to main                runs the "main" set.
-#   workflow_dispatch           runs one cell, from the dispatch inputs.
+#   workflow_dispatch           runs one cell from the dispatch inputs (INPUT_CELLS=one),
+#                               or the "main" set (INPUT_CELLS=main).
 #
 # Required env: GITHUB_EVENT_NAME
 # Required env for push events: GITHUB_REF
-# Required env for workflow_dispatch: INPUT_UBUNTU_VERSION, INPUT_KUBERNETES_VERSION
+# Required env for workflow_dispatch: INPUT_CELLS, and for "one" also INPUT_UBUNTU_VERSION and
+# INPUT_KUBERNETES_VERSION
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly SCRIPT_DIR
@@ -44,10 +46,21 @@ main() {
     esac
     ;;
   workflow_dispatch)
-    set=$(jq -cn \
-      --arg ubuntu "${INPUT_UBUNTU_VERSION:?INPUT_UBUNTU_VERSION is required}" \
-      --arg kubernetes "${INPUT_KUBERNETES_VERSION:?INPUT_KUBERNETES_VERSION is required}" \
-      '{ubuntu: [$ubuntu], kubernetes: [$kubernetes]}')
+    case "${INPUT_CELLS:?INPUT_CELLS is required}" in
+    one)
+      set=$(jq -cn \
+        --arg ubuntu "${INPUT_UBUNTU_VERSION:?INPUT_UBUNTU_VERSION is required}" \
+        --arg kubernetes "${INPUT_KUBERNETES_VERSION:?INPUT_KUBERNETES_VERSION is required}" \
+        '{ubuntu: [$ubuntu], kubernetes: [$kubernetes]}')
+      ;;
+    main)
+      set=$(jq -c '.main' "${MATRIX_FILE}")
+      ;;
+    *)
+      echo "unknown cells ${INPUT_CELLS}, want one or main" >&2
+      return 1
+      ;;
+    esac
     ;;
   *)
     echo "no e2e matrix for event ${event}" >&2

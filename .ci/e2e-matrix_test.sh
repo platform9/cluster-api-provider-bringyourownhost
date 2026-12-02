@@ -21,17 +21,18 @@ fail() {
   failures=$((failures + 1))
 }
 
-# run_case NAME EVENT REF INPUT_UBUNTU INPUT_KUBERNETES EXPECTED_JSON
+# run_case NAME EVENT REF INPUT_CELLS INPUT_UBUNTU INPUT_KUBERNETES EXPECTED_JSON
 # An empty EXPECTED_JSON means the script must exit non-zero.
 run_case() {
-  local name=$1 event=$2 ref=$3 input_ubuntu=$4 input_k8s=$5 expected=$6
+  local name=$1 event=$2 ref=$3 input_cells=$4 input_ubuntu=$5 input_k8s=$6 expected=$7
   local out_file stdout status=0
   out_file=$(mktemp)
 
   stdout=$(
-    unset GITHUB_REF INPUT_UBUNTU_VERSION INPUT_KUBERNETES_VERSION
+    unset GITHUB_REF INPUT_CELLS INPUT_UBUNTU_VERSION INPUT_KUBERNETES_VERSION
     export GITHUB_EVENT_NAME="${event}" GITHUB_OUTPUT="${out_file}"
     [[ -n "${ref}" ]] && export GITHUB_REF="${ref}"
+    [[ -n "${input_cells}" ]] && export INPUT_CELLS="${input_cells}"
     [[ -n "${input_ubuntu}" ]] && export INPUT_UBUNTU_VERSION="${input_ubuntu}"
     [[ -n "${input_k8s}" ]] && export INPUT_KUBERNETES_VERSION="${input_k8s}"
     bash "${SCRIPT}" 2>/dev/null
@@ -76,13 +77,15 @@ check_same_list() {
 main() {
   local pr_cell='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"}]}'
 
-  run_case "pull_request" pull_request "" "" "" "${pr_cell}"
-  run_case "push main" push refs/heads/main "" "" "${pr_cell}"
-  run_case "push ci tag" push refs/tags/ci-1234 "" "" "${pr_cell}"
-  run_case "workflow_dispatch" workflow_dispatch "" 22.04 v1.35.11 \
+  run_case "pull_request" pull_request "" "" "" "" "${pr_cell}"
+  run_case "push main" push refs/heads/main "" "" "" "${pr_cell}"
+  run_case "push ci tag" push refs/tags/ci-1234 "" "" "" "${pr_cell}"
+  run_case "dispatch one cell" workflow_dispatch "" one 22.04 v1.35.11 \
     '{"include":[{"ubuntu":"22.04","kubernetes":"v1.35.11"}]}'
-  run_case "push to a feature branch" push refs/heads/feature/x "" "" ""
-  run_case "unknown event" schedule "" "" "" ""
+  run_case "dispatch main set" workflow_dispatch "" main "" "" "${pr_cell}"
+  run_case "dispatch with unknown cells" workflow_dispatch "" all "" "" ""
+  run_case "push to a feature branch" push refs/heads/feature/x "" "" "" ""
+  run_case "unknown event" schedule "" "" "" "" ""
 
   check_same_list "dispatch ubuntu options match main.ubuntu" \
     '.on.workflow_dispatch.inputs.ubuntu_version.options' '.main.ubuntu'

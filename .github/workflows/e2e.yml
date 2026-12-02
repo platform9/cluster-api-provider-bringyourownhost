@@ -22,6 +22,15 @@ on:
       - 'SECURITY_CONTACTS'
   workflow_dispatch:
     inputs:
+      cells:
+        description: >-
+          one: run a single cell, from ubuntu_version and kubernetes_version below.
+          main: run every cell of the "main" set in .ci/e2e-matrix.json, and ignore those two inputs.
+        type: choice
+        options:
+          - 'one'
+          - 'main'
+        default: 'one'
       ubuntu_version:
         description: 'Ubuntu release of the e2e BYO host image'
         type: choice
@@ -51,12 +60,15 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v3
 
-    - name: Test e2e cell selection
-      run: bash .ci/e2e-matrix_test.sh
+    - name: Test e2e cell selection and summary
+      run: |
+        bash .ci/e2e-matrix_test.sh
+        bash .ci/e2e-matrix-summary_test.sh
 
     - name: Select e2e cells
       id: cells
       env:
+        INPUT_CELLS: ${{ inputs.cells }}
         INPUT_UBUNTU_VERSION: ${{ inputs.ubuntu_version }}
         INPUT_KUBERNETES_VERSION: ${{ inputs.kubernetes_version }}
       run: bash .ci/e2e-matrix.sh
@@ -169,6 +181,24 @@ jobs:
         name: e2e-artifacts-${{ matrix.ubuntu }}-${{ matrix.kubernetes }}
         path: _artifacts/
         retention-days: 5
+
+  # One check for the whole matrix: it lists every cell in a grid on the run's summary page, and fails
+  # if any cell failed. The per-cell names change with the matrix, so a branch protection rule can
+  # require this name instead.
+  e2e-summary:
+    name: e2e-summary
+    needs: [e2e-cells, e2e]
+    if: ${{ always() && needs.e2e-cells.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Summarize e2e matrix
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        MATRIX: ${{ needs.e2e-cells.outputs.matrix }}
+      run: bash .ci/e2e-matrix-summary.sh
 
   packaging:
     if: ${{ !github.event.pull_request.draft }}
