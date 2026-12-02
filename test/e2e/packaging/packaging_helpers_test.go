@@ -155,3 +155,43 @@ func assertPathsRemoved(ctx context.Context, containerID, removedBy string, path
 		Expect(exitCode).NotTo(Equal(0), "%s should have been removed by %s", path, removedBy)
 	}
 }
+
+// assertUpgradeKeepsHost installs the package over itself with upgradeCmd, so
+// the old package's remove script runs as part of an upgrade, and asserts the
+// host is left as onboarding set it up (KAAP-2698).
+func assertUpgradeKeepsHost(ctx context.Context, containerID string, upgradeCmd []string) {
+	By("writing the files onboarding leaves on the host")
+	_, exitCode, err := execInContainer(ctx, containerID, []string{"sh", "-c",
+		"mkdir -p /root/.byoh && echo kubeconfig > /root/.byoh/config && " +
+			"echo test-ns > /root/.byoh/namespace && echo test-region > /root/.byoh/region"}, nil)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(exitCode).To(Equal(0))
+
+	By("upgrading the package over itself")
+	output, exitCode, err := execInContainer(ctx, containerID, upgradeCmd, nil)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(exitCode).To(Equal(0), "%v failed:\n%s", upgradeCmd, output)
+
+	By("asserting the upgrade kept the binary, unit, config and registration")
+	for _, path := range []string{
+		"/binary/pf9-byoh-hostagent",
+		"/etc/systemd/system/pf9-byohost-agent.service",
+		"/etc/pf9-byohost-agent.service.d/pf9-byohost-agent.conf",
+		"/root/.byoh/config",
+	} {
+		_, pathExitCode, pathErr := execInContainer(ctx, containerID, []string{"test", "-e", path}, nil)
+		Expect(pathErr).NotTo(HaveOccurred())
+		Expect(pathExitCode).To(Equal(0), "%s should survive %v", path, upgradeCmd)
+	}
+	confOutput, _, err := execInContainer(ctx, containerID,
+		[]string{"cat", "/etc/pf9-byohost-agent.service.d/pf9-byohost-agent.conf"}, nil)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(confOutput).To(ContainSubstring("NAMESPACE=test-ns"))
+	assertServiceEnabled(ctx, containerID)
+
+	By("asserting the remove script didn't run its uninstall")
+	_, exitCode, err = execInContainer(ctx, containerID,
+		[]string{"test", "-e", "/var/log/pf9/byoh/byoh-agent-uninstall.log"}, nil)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(exitCode).NotTo(Equal(0), "before-remove.sh ran its uninstall during %v", upgradeCmd)
+}

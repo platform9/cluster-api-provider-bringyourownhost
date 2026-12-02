@@ -3,6 +3,14 @@
 # Exit immediately if a command fails
 set -e
 
+# Only uninstall on a real removal: dpkg prerm "remove" or rpm %preun with
+# 0 versions left. Anything else (upgrade, failed-upgrade, deconfigure, rpm
+# 1+) keeps the service, its config and the host's registration.
+case "${1:-}" in
+remove | 0) ;;
+*) exit 0 ;;
+esac
+
 LOG_FILE="/var/log/pf9/byoh/byoh-agent-uninstall.log"
 
 # Don't assume after-install.sh already created this - e.g. a partially-failed install.
@@ -10,13 +18,6 @@ LOG_FILE="/var/log/pf9/byoh/byoh-agent-uninstall.log"
 mkdir -p -m 0755 /var/log/pf9/byoh
 
 echo "Starting uninstallation of pf9-byoh-hostagent..." | tee -a "$LOG_FILE"
-
-# Attempt to stop the agent using the binary
-if /binary/pf9-byoh-hostagent phases stop --force --skip-pre-check >> "$LOG_FILE" 2>&1; then
-    echo "pf9-byoh-hostagent stopped successfully before uninstallation" | tee -a "$LOG_FILE"
-else
-    echo "WARNING: pf9-byoh-hostagent could not be stopped before uninstallation" | tee -a "$LOG_FILE"
-fi
 
 # Stop and disable the systemd service
 echo "Stopping and disabling pf9-byoh-hostagent service..." | tee -a "$LOG_FILE"

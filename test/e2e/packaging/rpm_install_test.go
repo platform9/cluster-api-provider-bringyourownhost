@@ -63,6 +63,10 @@ var _ = Describe("pf9-byohost RPM", func() {
 		assertEnvironmentFile(ctx, containerID, "%post")
 		assertServiceEnabled(ctx, containerID)
 
+		// --replacepkgs installs the same version again, running the old
+		// package's %preun with 1, as an upgrade does.
+		assertUpgradeKeepsHost(ctx, containerID, []string{"rpm", "-Uvh", "--replacepkgs", rpmContainerPath})
+
 		By("uninstalling the RPM")
 		uninstallOutput, exitCode, err := execInContainer(ctx, containerID, []string{"rpm", "-e", "pf9-byohost"}, nil)
 		Expect(err).NotTo(HaveOccurred())
