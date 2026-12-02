@@ -41,12 +41,15 @@ On a mismatch between `desiredAgent.version` and its own version, the agent:
    than one match is an error — the agent doesn't guess.
 3. Verifies `desiredAgent.packageChecksum` against that file, if set.
 4. Runs `dpkg -i <path>` or `rpm -Uvh <path>` — a fixed, two-way branch based on the host's own
-   package manager, never an operator-supplied command. **No `--oldpackage`/force-downgrade flag
+   package manager, never an operator-supplied command. It runs in its own systemd scope
+   (`systemd-run --scope`), so the package scripts restarting the agent's service don't kill it. **No `--oldpackage`/force-downgrade flag
    is ever passed.** A host pointed at an older version than it's currently running will fail this
    step by design — downgrading a host that runs continuously as root is treated as something that
    always needs a human, never automated. See "Rollback" below.
 5. On success, exits (`os.Exit(0)`); the process supervisor (`Restart=always` in
-   `service/pf9-byohostagent.service`) relaunches it, which by then is running the new binary. See
+   `service/pf9-byohostagent.service`) relaunches it, which by then is running the new binary.
+   The package's after-install script also restarts a running agent, so whichever happens first
+   brings up the new binary. See
    the ADR §1.2 for the systemd `RestartSec`/`StartLimitBurst`/`StartLimitIntervalSec` tuning this
    relies on — don't shrink `StartLimitIntervalSec` back toward `RestartSec` if you ever touch that
    unit file, it silently disables the crash-loop protection.
