@@ -34,6 +34,7 @@ const (
 	// says otherwise; it must match the Makefile's E2E_UBUNTU_VERSION default.
 	defaultE2EUbuntuVersion = ubuntu26_04
 	ubuntu22_04             = "22.04"
+	ubuntu24_04             = "24.04"
 	ubuntu26_04             = "26.04"
 
 	// upgradeFromEnvVar and upgradeToEnvVar set the Kubernetes versions the two upgrade specs start
@@ -156,7 +157,7 @@ func dedupeStrings(values []string) []string {
 // supportedE2EUbuntuVersions lists the Ubuntu releases the e2e BYO host image can be built for.
 // Each needs matching AddOsFilter/AddBundleInstaller wiring in installer/registry.go's
 // GetSupportedRegistry() and a case arm in .ci/build-push-bundle.sh.
-var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu26_04}
+var supportedE2EUbuntuVersions = []string{ubuntu22_04, ubuntu24_04, ubuntu26_04}
 
 // e2eUbuntuVersion returns the Ubuntu release of the e2e BYO host image: E2E_UBUNTU_VERSION if
 // set, else defaultE2EUbuntuVersion. An unsupported value is an error rather than a silent
@@ -179,7 +180,7 @@ func resolveE2EUbuntuVersion(requested string) (string, error) {
 		e2eUbuntuVersionEnvVar, requested, strings.Join(supportedE2EUbuntuVersions, ", "))
 }
 
-// k8sBundleArchNames maps a Go GOARCH and Ubuntu release (e.g. "22.04", "26.04") to the Debian
+// k8sBundleArchNames maps a Go GOARCH and Ubuntu release (e.g. "22.04", "24.04", "26.04") to the Debian
 // architecture name (for apt/containerd downloads) and the OS-bundle name
 // installer/registry.go's GetSupportedRegistry() resolves BYO hosts to (for the imgpkg tag), e.g.
 // Ubuntu_26.04_x86-64 or Ubuntu_26.04_arm64. Only the two architectures registry.go wires up for

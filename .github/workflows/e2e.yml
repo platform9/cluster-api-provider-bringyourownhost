@@ -35,6 +35,7 @@ on:
         description: 'Ubuntu release of the e2e BYO host image'
         type: choice
         options:
+          - '24.04'
           - '26.04'
         default: '26.04'
       kubernetes_version:
