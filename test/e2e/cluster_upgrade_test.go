@@ -31,8 +31,6 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		hosts                                                    []byoHostHandle
 		allAgentLogFiles                                         []string
 		kubernetesVersionUpgradeFrom, kubernetesVersionUpgradeTo = upgradeVersions()
-		etcdUpgradeVersion                                       = "3.5.15-0"
-		coreDNSUpgradeVersion                                    = "v1.11.3"
 	)
 
 	BeforeEach(func() {
@@ -58,13 +56,13 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		setControlPlaneIP(ctx, dockerClient)
 		applyClusterAndWait(ctx, namespace.Name, clusterName, specName, kubernetesVersionUpgradeFrom, clusterctl.DefaultFlavor, 1, 1, clusterResources)
 
+		// EtcdImageTag and DNSImageTag stay unset so kubeadm picks etcd and CoreDNS for the target
+		// Kubernetes version and the framework skips its image tag checks.
 		By("Upgrading the control plane")
 		framework.UpgradeControlPlaneAndWaitForUpgrade(ctx, framework.UpgradeControlPlaneAndWaitForUpgradeInput{
 			ClusterProxy:                bootstrapClusterProxy,
 			Cluster:                     clusterResources.Cluster,
 			ControlPlane:                clusterResources.ControlPlane,
-			EtcdImageTag:                etcdUpgradeVersion,
-			DNSImageTag:                 coreDNSUpgradeVersion,
 			KubernetesUpgradeVersion:    kubernetesVersionUpgradeTo,
 			WaitForMachinesToBeUpgraded: e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
 			WaitForKubeProxyUpgrade:     e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),

@@ -155,9 +155,11 @@ jobs:
     - name: Run e2e tests
       env:
         SKIP_BUILD: ${{ github.event_name != 'workflow_dispatch' && '1' || '' }}
-        # KUBERNETES_VERSION overrides test/e2e/config/provider.yaml, and so would an empty value, so every cell sets both.
+        # KUBERNETES_VERSION overrides test/e2e/config/provider.yaml, and so would an empty value, so every cell sets a value.
         E2E_UBUNTU_VERSION: ${{ matrix.ubuntu }}
         KUBERNETES_VERSION: ${{ matrix.kubernetes }}
+        E2E_K8S_VERSION_FROM: ${{ matrix.kubernetes_upgrade_from }}
+        E2E_K8S_VERSION_TO: ${{ matrix.kubernetes }}
       run: yes | GINKGO_NODES=3 make test-e2e
 
     - name: Upload e2e artifacts
