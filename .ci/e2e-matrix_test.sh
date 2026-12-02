@@ -87,17 +87,36 @@ check_equal() {
   fi
 }
 
+# check_every_version_has_details fails for a Kubernetes version in any set that has no row in the
+# kubernetes table.
+check_every_version_has_details() {
+  local missing
+  missing=$(jq -c '[.pull_request, .main | .kubernetes[]] - (.kubernetes | keys)' \
+    "${MATRIX_FILE}")
+  if [[ "${missing}" == "[]" ]]; then
+    pass "every version in a set has a kubernetes row"
+  else
+    fail "every version in a set has a kubernetes row" "no row for ${missing}"
+  fi
+}
+
 main() {
-  local pr_cell='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"}]}'
-  local main_cells='{"include":[{"ubuntu":"26.04","kubernetes":"v1.36.7"},{"ubuntu":"24.04","kubernetes":"v1.36.7"}]}'
+  local c36_26='{"ubuntu":"26.04","kubernetes":"v1.36.7","kubernetes_upgrade_from":"v1.35.11","etcd_upgrade_to":"3.6.8-0","coredns_upgrade_to":"v1.14.2"}'
+  local c35_26='{"ubuntu":"26.04","kubernetes":"v1.35.11","kubernetes_upgrade_from":"v1.34.13","etcd_upgrade_to":"3.6.6-0","coredns_upgrade_to":"v1.13.1"}'
+  local c34_26='{"ubuntu":"26.04","kubernetes":"v1.34.13","kubernetes_upgrade_from":"v1.33.13","etcd_upgrade_to":"3.6.5-0","coredns_upgrade_to":"v1.12.1"}'
+  local c36_24='{"ubuntu":"24.04","kubernetes":"v1.36.7","kubernetes_upgrade_from":"v1.35.11","etcd_upgrade_to":"3.6.8-0","coredns_upgrade_to":"v1.14.2"}'
+  local c35_24='{"ubuntu":"24.04","kubernetes":"v1.35.11","kubernetes_upgrade_from":"v1.34.13","etcd_upgrade_to":"3.6.6-0","coredns_upgrade_to":"v1.13.1"}'
+  local c34_24='{"ubuntu":"24.04","kubernetes":"v1.34.13","kubernetes_upgrade_from":"v1.33.13","etcd_upgrade_to":"3.6.5-0","coredns_upgrade_to":"v1.12.1"}'
+  local pr_cell="{\"include\":[${c36_26}]}"
+  local main_cells="{\"include\":[${c36_26},${c35_26},${c34_26},${c36_24},${c35_24},${c34_24}]}"
 
   run_case "pull_request" pull_request "" "" "" "" "${pr_cell}"
   run_case "push main" push refs/heads/main "" "" "" "${main_cells}"
   run_case "push ci tag" push refs/tags/ci-1234 "" "" "" "${pr_cell}"
-  run_case "dispatch one cell, 22.04" workflow_dispatch "" one 22.04 v1.35.11 \
-    '{"include":[{"ubuntu":"22.04","kubernetes":"v1.35.11"}]}'
-  run_case "dispatch one cell, 24.04" workflow_dispatch "" one 24.04 v1.36.7 \
-    '{"include":[{"ubuntu":"24.04","kubernetes":"v1.36.7"}]}'
+  run_case "dispatch one cell, v1.36.7" workflow_dispatch "" one 24.04 v1.36.7 "{\"include\":[${c36_24}]}"
+  run_case "dispatch one cell, v1.35.11" workflow_dispatch "" one 26.04 v1.35.11 "{\"include\":[${c35_26}]}"
+  run_case "dispatch one cell, v1.34.13" workflow_dispatch "" one 24.04 v1.34.13 "{\"include\":[${c34_24}]}"
+  run_case "dispatch one cell, unknown version" workflow_dispatch "" one 24.04 v1.30.0 ""
   run_case "dispatch main set" workflow_dispatch "" main "" "" "${main_cells}"
   run_case "dispatch with unknown cells" workflow_dispatch "" all "" "" ""
   run_case "push to a feature branch" push refs/heads/feature/x "" "" "" ""
@@ -111,6 +130,9 @@ main() {
   check_equal "Makefile E2E_UBUNTU_VERSION default is the pull_request Ubuntu release" \
     "$(sed -n 's/^E2E_UBUNTU_VERSION ?= *//p' "${MAKEFILE}")" \
     "$(jq -r '.pull_request.ubuntu[0]' "${MATRIX_FILE}")"
+  check_same_list "dispatch kubernetes options match the kubernetes table" \
+    '.on.workflow_dispatch.inputs.kubernetes_version.options' '.kubernetes | keys'
+  check_every_version_has_details
 
   if [[ ${failures} -ne 0 ]]; then
     printf '%s case(s) failed\n' "${failures}" >&2
