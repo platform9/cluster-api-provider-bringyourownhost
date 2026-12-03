@@ -119,10 +119,21 @@ type DesiredAgentSpec struct {
 
 	// AssignedAt is when the ByoHostAgentUpgrade rollout controller set
 	// this field, used to measure elapsed time against
-	// ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller reads or
-	// writes it; the agent ignores it.
+	// ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller writes it;
+	// the agent only compares it (SameAssignment).
 	// +optional
 	AssignedAt metav1.Time `json:"assignedAt,omitempty"`
+}
+
+// SameAssignment reports whether every field of d and other matches. Nil never matches.
+func (d *DesiredAgentSpec) SameAssignment(other *DesiredAgentSpec) bool {
+	if d == nil || other == nil {
+		return false
+	}
+	return d.Version == other.Version &&
+		d.PackageURL == other.PackageURL &&
+		d.PackageChecksum == other.PackageChecksum &&
+		d.AssignedAt.Equal(&other.AssignedAt)
 }
 
 // HostInfo is a set of details about the host platform.
@@ -184,6 +195,11 @@ type ByoHostStatus struct {
 	// anything or reject a mismatch.
 	// +optional
 	MachineID string `json:"machineID,omitempty"`
+
+	// FailedAgentUpgrade is the Spec.DesiredAgent the agent last failed to
+	// install. The agent doesn't retry it; the rollout controller counts it as failed.
+	// +optional
+	FailedAgentUpgrade *DesiredAgentSpec `json:"failedAgentUpgrade,omitempty"`
 }
 
 //+kubebuilder:object:root=true
