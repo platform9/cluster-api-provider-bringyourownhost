@@ -20,7 +20,7 @@ const (
 	// Reuses the existing e2e image (test/e2e/BYOHDockerFile) rather than a
 	// new one: it's already systemd-as-PID-1 and already has this spec's
 	// runtime deps (conntrack/ethtool/socat/ebtables) installed. Its Ubuntu release follows the
-	// Makefile's E2E_UBUNTU_VERSION (default 22.04).
+	// Makefile's E2E_UBUNTU_VERSION (default 26.04).
 	debTestImage = "byoh/node:e2e"
 )
 

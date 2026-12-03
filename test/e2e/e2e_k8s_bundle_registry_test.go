@@ -5,6 +5,9 @@
 package e2e
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,7 +23,7 @@ func TestResolveE2EUbuntuVersion(t *testing.T) {
 		want      string
 		wantErr   string
 	}{
-		{name: "empty falls back to the default", requested: "", want: ubuntu22_04},
+		{name: "empty falls back to the default", requested: "", want: "26.04"},
 		{name: ubuntu22_04, requested: ubuntu22_04, want: ubuntu22_04},
 		{name: ubuntu26_04, requested: ubuntu26_04, want: ubuntu26_04},
 		{name: "unsupported release is rejected", requested: "24.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
@@ -70,7 +73,7 @@ func TestK8sBundleArchNames(t *testing.T) {
 		{name: "22.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu22_04, wantArch: archARM64, wantOSBundle: "Ubuntu_22.04_arm64"},
 		{name: "26.04 amd64", goarch: archAMD64, ubuntuVersion: ubuntu26_04, wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
 		{name: "26.04 arm64", goarch: archARM64, ubuntuVersion: ubuntu26_04, wantArch: archARM64, wantOSBundle: "Ubuntu_26.04_arm64"},
-		{name: "empty version defaults to 22.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_22.04_x86-64"},
+		{name: "empty version defaults to 26.04", goarch: archAMD64, ubuntuVersion: "", wantArch: archAMD64, wantOSBundle: "Ubuntu_26.04_x86-64"},
 		{name: "unsupported arch", goarch: "s390x", ubuntuVersion: ubuntu26_04, wantErr: "unsupported GOARCH"},
 		{name: "unsupported ubuntu", goarch: archAMD64, ubuntuVersion: "18.04", wantErr: "unsupported E2E_UBUNTU_VERSION"},
 	}
@@ -109,4 +112,70 @@ func TestK8sBundleArchNamesMatchInstallerRegistry(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestUpgradeVersions(t *testing.T) {
+	testCases := []struct {
+		name     string
+		from     string
+		to       string
+		wantFrom string
+		wantTo   string
+	}{
+		{
+			name:     "empty env uses the defaults",
+			wantFrom: "v1.31.0",
+			wantTo:   "v1.31.2",
+		},
+		{
+			name:     "set env overrides both",
+			from:     "v1.34.13",
+			to:       "v1.35.11",
+			wantFrom: "v1.34.13",
+			wantTo:   "v1.35.11",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(upgradeFromEnvVar, tc.from)
+			t.Setenv(upgradeToEnvVar, tc.to)
+
+			from, to := upgradeVersions()
+
+			assert.Equal(t, tc.wantFrom, from)
+			assert.Equal(t, tc.wantTo, to)
+		})
+	}
+}
+
+// e2eMatrixSet is one set in .ci/e2e-matrix.json: the cells are every Ubuntu release against every
+// Kubernetes version.
+type e2eMatrixSet struct {
+	Ubuntu     []string `json:"ubuntu"`
+	Kubernetes []string `json:"kubernetes"`
+}
+
+// loadPullRequestSet reads the set CI runs for pull requests, which local runs default to.
+func loadPullRequestSet(t *testing.T) e2eMatrixSet {
+	t.Helper()
+	repoRoot, err := resolveRepoRoot(t.Context())
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(repoRoot, ".ci", "e2e-matrix.json"))
+	require.NoError(t, err)
+
+	var matrix struct {
+		PullRequest e2eMatrixSet `json:"pull_request"`
+	}
+	err = json.Unmarshal(data, &matrix)
+	require.NoError(t, err)
+	return matrix.PullRequest
+}
+
+func TestDefaultsMatchPullRequestCell(t *testing.T) {
+	pullRequest := loadPullRequestSet(t)
+
+	require.Len(t, pullRequest.Ubuntu, 1, "the pull_request set in .ci/e2e-matrix.json must be one cell")
+	assert.Equal(t, pullRequest.Ubuntu[0], defaultE2EUbuntuVersion,
+		"defaultE2EUbuntuVersion must equal pull_request.ubuntu in .ci/e2e-matrix.json")
 }
