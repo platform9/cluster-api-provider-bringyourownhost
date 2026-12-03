@@ -1,4 +1,10 @@
 {
   "pull_request": { "ubuntu": ["26.04"],          "kubernetes": ["v1.36.7"] },
-  "main":         { "ubuntu": ["26.04", "24.04"], "kubernetes": ["v1.36.7"] }
+  "main":         { "ubuntu": ["26.04", "24.04"], "kubernetes": ["v1.36.7", "v1.35.11", "v1.34.13"] },
+
+  "kubernetes": {
+    "v1.36.7":  { "upgrade_from": "v1.35.11", "etcd": "3.6.8-0", "coredns": "v1.14.2" },
+    "v1.35.11": { "upgrade_from": "v1.34.13", "etcd": "3.6.6-0", "coredns": "v1.13.1" },
+    "v1.34.13": { "upgrade_from": "v1.33.13", "etcd": "3.6.5-0", "coredns": "v1.12.1" }
+  }
 }
