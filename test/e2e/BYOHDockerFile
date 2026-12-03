@@ -1,6 +1,6 @@
-# Ubuntu release of the e2e BYO host. Defaults to 22.04; `make prepare-byoh-docker-host-image
-# E2E_UBUNTU_VERSION=26.04` builds it with BASE_IMAGE=ubuntu:26.04.
-ARG BASE_IMAGE=ubuntu:22.04
+# Ubuntu release of the e2e BYO host. Defaults to 26.04; `make prepare-byoh-docker-host-image
+# E2E_UBUNTU_VERSION=22.04` builds it with BASE_IMAGE=ubuntu:22.04.
+ARG BASE_IMAGE=ubuntu:26.04
 FROM $BASE_IMAGE AS build
 ARG TARGETARCH
 

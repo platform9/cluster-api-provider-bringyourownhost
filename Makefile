@@ -19,9 +19,9 @@ IMG ?= ${STAGING_REGISTRY}/${IMAGE_NAME}:${TAG}
 BYOH_BASE_IMG = byoh/node:e2e
 # Ubuntu release of the e2e BYO host image (test/e2e/BYOHDockerFile's BASE_IMAGE=ubuntu:$(E2E_UBUNTU_VERSION)).
 # Exported so the e2e suite derives the matching OS bundle (Ubuntu_<ver>_<arch>) from the same value
-# (test/e2e/e2e_k8s_bundle_registry.go). Supported: 22.04 (default), 26.04 (opt-in), e.g.
-# `yes | make test-e2e E2E_UBUNTU_VERSION=26.04`. The image keeps the byoh/node:e2e tag.
-E2E_UBUNTU_VERSION ?= 22.04
+# (test/e2e/e2e_k8s_bundle_registry.go). Supported: 22.04, 26.04 (default), e.g.
+# `yes | make test-e2e E2E_UBUNTU_VERSION=22.04`. The image keeps the byoh/node:e2e tag.
+E2E_UBUNTU_VERSION ?= 26.04
 export E2E_UBUNTU_VERSION
 BYOH_BASE_IMG_DEV = byoh/node:dev
 LINUX_VM_IMG = byoh/linux-test-runner:dev
@@ -261,7 +261,7 @@ helm-login: helm-binary ## Log in to the Quay OCI registry for helm push (reads 
 helm-push: helm-package ## Push the packaged helm chart to Quay via OCI.
 	PATH="$(shell pwd)/bin:$$PATH" helm push byoh-chart-$(GIT_VERSION).tgz oci://$(BYOH_HELM_CHART_IMAGE)
 
-prepare-byoh-docker-host-image: ## Build the e2e BYO host image (E2E_UBUNTU_VERSION selects the Ubuntu release, default 22.04)
+prepare-byoh-docker-host-image: ## Build the e2e BYO host image (E2E_UBUNTU_VERSION selects the Ubuntu release, default 26.04)
 	docker build test/e2e -f test/e2e/BYOHDockerFile --build-arg BASE_IMAGE=ubuntu:$(E2E_UBUNTU_VERSION) -t ${BYOH_BASE_IMG}
 
 build-packaging-test-image: ## Build the Rocky Linux image used by test-packaging
