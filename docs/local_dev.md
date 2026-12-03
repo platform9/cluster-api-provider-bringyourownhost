@@ -60,22 +60,23 @@ changes it warns about land inside the disposable container, not on your Mac.
 
 ### Running e2e on another Ubuntu release
 
-The e2e BYO host image is Ubuntu 26.04 by default. Set `E2E_UBUNTU_VERSION` (`22.04` or `26.04`)
+The e2e BYO host image is Ubuntu 26.04 by default. Set `E2E_UBUNTU_VERSION` (`22.04`, `24.04` or `26.04`)
 to build it on another release; the suite then builds and serves the matching
 `Ubuntu_<version>_<arch>` k8s bundle itself:
 
 ```bash
-yes | make test-e2e E2E_UBUNTU_VERSION=22.04 KUBERNETES_VERSION=v1.31.0
-E2E_UBUNTU_VERSION=22.04 KUBERNETES_VERSION=v1.31.0 GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
+yes | make test-e2e E2E_UBUNTU_VERSION=24.04
+E2E_UBUNTU_VERSION=24.04 GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
 ```
 
-22.04 supports only Kubernetes v1.31, so pair it with a v1.31 version.
+22.04 supports only Kubernetes v1.31. To run it, set `KUBERNETES_VERSION`, `E2E_K8S_VERSION_FROM` and
+`E2E_K8S_VERSION_TO` to v1.31 patches. The upgrade specs default to v1.31.0 and v1.31.2.
 
 The image keeps the `byoh/node:e2e` tag, so rebuild it (`make prepare-byoh-docker-host-image
 E2E_UBUNTU_VERSION=...`, which `test-e2e` does for you) after changing the version. In CI, the `e2e-suite`
-workflow runs a matrix: pull requests, pushes to main and `ci-*` tags run Ubuntu 26.04 with Kubernetes v1.36.7. A manual run
-picks one cell through its `ubuntu_version` and `kubernetes_version` inputs, or runs the whole main set
-with `cells: main`.
+workflow runs a matrix: pull requests and `ci-*` tags run Ubuntu 26.04 with Kubernetes v1.36.7, and
+pushes to main also run Ubuntu 24.04 with it. A manual run picks one cell through its `ubuntu_version`
+and `kubernetes_version` inputs, or runs the whole main set with `cells: main`.
 
 ### Known gotchas
 
