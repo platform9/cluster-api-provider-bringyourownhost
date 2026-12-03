@@ -109,8 +109,8 @@ spec:
                       description: |-
                         AssignedAt is when the ByoHostAgentUpgrade rollout controller set
                         this field, used to measure elapsed time against
-                        ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller reads or
-                        writes it; the agent ignores it.
+                        ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller writes it;
+                        the agent only compares it (SameAssignment).
                       format: date-time
                       type: string
                     packageChecksum:
@@ -309,6 +309,49 @@ spec:
                       - type
                     type: object
                   type: array
+                failedAgentUpgrade:
+                  description: |-
+                    FailedAgentUpgrade is the Spec.DesiredAgent the agent last failed to
+                    install. The agent doesn't retry it; the rollout controller counts it as failed.
+                  properties:
+                    assignedAt:
+                      description: |-
+                        AssignedAt is when the ByoHostAgentUpgrade rollout controller set
+                        this field, used to measure elapsed time against
+                        ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller writes it;
+                        the agent only compares it (SameAssignment).
+                      format: date-time
+                      type: string
+                    packageChecksum:
+                      description: |-
+                        PackageChecksum, if set, is the expected checksum ("sha256:<hex>") of
+                        the specific .deb/.rpm file extracted from the PackageURL bundle —
+                        not of the OCI image itself, which digest-pinning the reference
+                        above already covers. The agent refuses to install on mismatch.
+                      type: string
+                    packageURL:
+                      description: |-
+                        PackageURL is an OCI image reference — pulled via `imgpkg pull` — for
+                        a bundle containing the .deb/.rpm that installs Version. Not
+                        templated and does not reference a Secret — an image reference is
+                        not sensitive. The agent extracts the bundle, picks the single *.deb
+                        or *.rpm inside it matching its own already-known package manager,
+                        and installs it; nothing else is executed. Never used to install a
+                        version older than the one currently running — that always requires
+                        manual (SSH/Ansible) intervention outside this field. Pinning this
+                        reference by digest (@sha256:...) rather than a mutable tag is the
+                        primary integrity mechanism; see PackageChecksum for a secondary
+                        check.
+                      type: string
+                    version:
+                      description: |-
+                        Version is the agent version this host should be running. The agent
+                        compares this against its own version.Get().GitVersion on every
+                        reconcile tick and only acts on a mismatch.
+                      type: string
+                  required:
+                    - version
+                  type: object
                 hostinfo:
                   description: HostDetails returns the platform details of the host.
                   properties:
