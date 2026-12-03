@@ -20,7 +20,8 @@ BYOH_BASE_IMG = byoh/node:e2e
 # Ubuntu release of the e2e BYO host image (test/e2e/BYOHDockerFile's BASE_IMAGE=ubuntu:$(E2E_UBUNTU_VERSION)).
 # Exported so the e2e suite derives the matching OS bundle (Ubuntu_<ver>_<arch>) from the same value
 # (test/e2e/e2e_k8s_bundle_registry.go). Supported: 22.04, 24.04, 26.04 (default), e.g.
-# `yes | make test-e2e E2E_UBUNTU_VERSION=22.04`. The image keeps the byoh/node:e2e tag.
+# `yes | make test-e2e E2E_UBUNTU_VERSION=24.04`. 22.04 needs the v1.31 overrides in docs/local_dev.md.
+# The image keeps the byoh/node:e2e tag.
 E2E_UBUNTU_VERSION ?= 26.04
 export E2E_UBUNTU_VERSION
 BYOH_BASE_IMG_DEV = byoh/node:dev
@@ -337,7 +338,7 @@ linux-vm-image: ## Build the Linux container image used by the *-linux-vm target
 		-e LINUX_VM=1 \
 		-e GINKGO_FOCUS -e GINKGO_SKIP -e GINKGO_NODES -e SKIP_RESOURCE_CLEANUP -e USE_EXISTING_CLUSTER \
 		-e BYOH_AGENT_BUNDLE_URL \
-		-e E2E_OS_IMAGE -e E2E_UBUNTU_VERSION -e E2E_K8S_VERSION_FROM -e E2E_K8S_VERSION_TO -e IP_FAMILY \
+		-e E2E_OS_IMAGE -e E2E_UBUNTU_VERSION -e KUBERNETES_VERSION -e E2E_K8S_VERSION_FROM -e E2E_K8S_VERSION_TO -e E2E_ETCD_VERSION_TO -e E2E_COREDNS_VERSION_TO -e IP_FAMILY \
 		-w /workspace \
 		$(LINUX_VM_IMG) \
 		make $*

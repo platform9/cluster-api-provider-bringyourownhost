@@ -20,20 +20,16 @@ import (
 
 var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 
-	var kubernetesVersionUpgradeFrom, kubernetesVersionUpgradeTo = upgradeVersions()
-
 	var (
-		ctx                   context.Context
-		specName              = "upgrade"
-		namespace             *corev1.Namespace
-		cancelWatches         context.CancelFunc
-		clusterResources      *clusterctl.ApplyClusterTemplateAndWaitResult
-		byoHostCapacityPool   = 4
-		dockerClient          *client.Client
-		hosts                 []byoHostHandle
-		allAgentLogFiles      []string
-		etcdUpgradeVersion    = "3.5.15-0"
-		coreDNSUpgradeVersion = "v1.11.3"
+		ctx                 context.Context
+		specName            = "upgrade"
+		namespace           *corev1.Namespace
+		cancelWatches       context.CancelFunc
+		clusterResources    *clusterctl.ApplyClusterTemplateAndWaitResult
+		byoHostCapacityPool = 4
+		dockerClient        *client.Client
+		hosts               []byoHostHandle
+		allAgentLogFiles    []string
 	)
 
 	BeforeEach(func() {
@@ -57,16 +53,16 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		By("creating a workload cluster with one control plane node and one worker node")
 
 		setControlPlaneIP(ctx, dockerClient)
-		applyClusterAndWait(ctx, namespace.Name, clusterName, specName, kubernetesVersionUpgradeFrom, clusterctl.DefaultFlavor, 1, 1, clusterResources)
+		applyClusterAndWait(ctx, namespace.Name, clusterName, specName, upgradeTargets.from, clusterctl.DefaultFlavor, 1, 1, clusterResources)
 
 		By("Upgrading the control plane")
 		framework.UpgradeControlPlaneAndWaitForUpgrade(ctx, framework.UpgradeControlPlaneAndWaitForUpgradeInput{
 			ClusterProxy:                bootstrapClusterProxy,
 			Cluster:                     clusterResources.Cluster,
 			ControlPlane:                clusterResources.ControlPlane,
-			EtcdImageTag:                etcdUpgradeVersion,
-			DNSImageTag:                 coreDNSUpgradeVersion,
-			KubernetesUpgradeVersion:    kubernetesVersionUpgradeTo,
+			KubernetesUpgradeVersion:    upgradeTargets.to,
+			EtcdImageTag:                upgradeTargets.etcd,
+			DNSImageTag:                 upgradeTargets.coreDNS,
 			WaitForMachinesToBeUpgraded: e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
 			WaitForKubeProxyUpgrade:     e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
 			WaitForDNSUpgrade:           e2eConfig.GetIntervals(specName, "wait-machine-upgrade"),
@@ -77,7 +73,7 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		framework.UpgradeMachineDeploymentsAndWait(ctx, framework.UpgradeMachineDeploymentsAndWaitInput{
 			ClusterProxy:                bootstrapClusterProxy,
 			Cluster:                     clusterResources.Cluster,
-			UpgradeVersion:              kubernetesVersionUpgradeTo,
+			UpgradeVersion:              upgradeTargets.to,
 			MachineDeployments:          clusterResources.MachineDeployments,
 			WaitForMachinesToBeUpgraded: e2eConfig.GetIntervals(specName, "wait-worker-nodes"),
 		})
@@ -87,7 +83,7 @@ var _ = Describe("Cluster upgrade test [K8s-Upgrade-Cluster]", func() {
 		workloadClient := workloadProxy.GetClient()
 		framework.WaitForNodesReady(ctx, framework.WaitForNodesReadyInput{
 			Lister:            workloadClient,
-			KubernetesVersion: kubernetesVersionUpgradeTo,
+			KubernetesVersion: upgradeTargets.to,
 			Count:             int(clusterResources.ExpectedTotalNodes()),
 			WaitForNodesReady: e2eConfig.GetIntervals(specName, "wait-nodes-ready"),
 		})

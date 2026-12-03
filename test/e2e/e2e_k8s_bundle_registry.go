@@ -42,8 +42,15 @@ const (
 	// that has a bundle in the registry.
 	upgradeFromEnvVar  = "E2E_K8S_VERSION_FROM"
 	upgradeToEnvVar    = "E2E_K8S_VERSION_TO"
-	defaultUpgradeFrom = "v1.31.0"
-	defaultUpgradeTo   = "v1.31.2"
+	defaultUpgradeFrom = "v1.35.11"
+	defaultUpgradeTo   = "v1.36.7"
+
+	// upgradeEtcdEnvVar and upgradeCoreDNSEnvVar set the etcd and CoreDNS image tags the upgrade specs
+	// wait for after the control plane upgrade. The defaults are the kubeadm defaults of defaultUpgradeTo.
+	upgradeEtcdEnvVar     = "E2E_ETCD_VERSION_TO"
+	upgradeCoreDNSEnvVar  = "E2E_COREDNS_VERSION_TO"
+	defaultUpgradeEtcd    = "3.6.8-0"
+	defaultUpgradeCoreDNS = "v1.14.2"
 
 	archAMD64 = "amd64"
 	archARM64 = "arm64"
@@ -137,6 +144,25 @@ func upgradeVersions() (from, to string) {
 	return getEnvOrDefault(upgradeFromEnvVar, defaultUpgradeFrom), getEnvOrDefault(upgradeToEnvVar, defaultUpgradeTo)
 }
 
+// upgradeImageTags reads E2E_ETCD_VERSION_TO and E2E_COREDNS_VERSION_TO, each falling back to its
+// default. It returns an error when E2E_K8S_VERSION_TO is set but either tag is not, because the
+// defaults belong to defaultUpgradeTo and would be wrong for another release.
+func upgradeImageTags() (etcd, coreDNS string, err error) {
+	if os.Getenv(upgradeToEnvVar) != "" {
+		var missing []string
+		for _, name := range []string{upgradeEtcdEnvVar, upgradeCoreDNSEnvVar} {
+			if os.Getenv(name) == "" {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) > 0 {
+			return "", "", fmt.Errorf("%s is set without %s: the etcd and CoreDNS tags are the target release's kubeadm defaults, and .ci/e2e-matrix.json lists them for matrix versions",
+				upgradeToEnvVar, strings.Join(missing, " and "))
+		}
+	}
+	return getEnvOrDefault(upgradeEtcdEnvVar, defaultUpgradeEtcd), getEnvOrDefault(upgradeCoreDNSEnvVar, defaultUpgradeCoreDNS), nil
+}
+
 // dedupeStrings drops repeats while preserving first-seen order (e.g. when the cluster's starting
 // version and an upgrade target happen to be the same version).
 func dedupeStrings(values []string) []string {
@@ -211,9 +237,8 @@ func k8sMajorMinor(k8sVersion string) (string, error) {
 // mirroring .ci/build-push-bundle.sh, and returns the directory containing the built bundle
 // content ready for `imgpkg push -f <dir> -i <addr>`. Caller owns removing the returned directory.
 //
-// The Debian package revision suffix ("-1.1") below was verified against pkgs.k8s.io's actual
-// v1.31 apt repo contents at implementation time -- it's a packaging detail, not something
-// derivable from k8sVersion, and isn't guaranteed to hold for other minor versions.
+// The Debian revision "-1.1" and the "<minor>.0-1.1" cri-tools version hold for v1.31 and
+// v1.33 to v1.36 on pkgs.k8s.io. v1.36.2 is the known exception (revision "-2.1").
 func buildK8sBundle(ctx context.Context, repoRoot, debianArch, ubuntuVersion, k8sVersion string) (string, error) {
 	majorMinor, err := k8sMajorMinor(k8sVersion)
 	if err != nil {

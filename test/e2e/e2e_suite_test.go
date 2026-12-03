@@ -109,6 +109,10 @@ var (
 	// true unless BUNDLE_REPO_OVERRIDE pointed bundleRepoForContainers at a real (non-local)
 	// registry. Controls whether ByoHost containers get BYOH_BUNDLE_REGISTRY_INSECURE set.
 	bundleRepoInsecureForContainers bool
+
+	// upgradeTargets are the versions and image tags the upgrade specs move between. Every ginkgo node
+	// resolves them from the environment in SynchronizedBeforeSuite.
+	upgradeTargets struct{ from, to, etcd, coreDNS string }
 )
 
 func init() {
@@ -229,6 +233,11 @@ func buildByohctlBinary(ctx context.Context) (string, error) {
 var _ = SynchronizedBeforeSuite(func() []byte {
 	// Before all ParallelNodes.
 
+	// A missing tag fails here in seconds, before the bootstrap cluster and the bundles are built.
+	By("checking the upgrade image tags")
+	_, _, err := upgradeImageTags()
+	Expect(err).NotTo(HaveOccurred())
+
 	Expect(configPath).To(BeAnExistingFile(), "Invalid test suite argument. e2e.config should be an existing file.")
 	Expect(os.MkdirAll(artifactFolder, 0755)).To(Succeed(), "Invalid test suite argument. Can't create e2e.artifacts-folder %q", artifactFolder)
 
@@ -247,7 +256,6 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	By("Initializing the bootstrap cluster")
 	initBootstrapCluster(suiteCtx, bootstrapClusterProxy, e2eConfig, clusterctlConfigPath, artifactFolder)
 
-	var err error
 	By("building host agent binary")
 	// The production build always uses CGO_ENABLED=0 because the agent must run
 	// on arbitrary Linux hosts without dynamic library dependencies. Match that here.
@@ -302,6 +310,10 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	byohAgentBundleURLForContainers = shared.byohAgentBundleURLForContainers
 	bundleRepoForContainers = shared.bundleRepoForContainers
 	bundleRepoInsecureForContainers = shared.bundleRepoInsecureForContainers
+
+	upgradeTargets.from, upgradeTargets.to = upgradeVersions()
+	upgradeTargets.etcd, upgradeTargets.coreDNS, err = upgradeImageTags()
+	Expect(err).NotTo(HaveOccurred())
 
 	e2eConfig = loadE2EConfig(suiteCtx, configPath)
 	bootstrapClusterProxy = framework.NewClusterProxy("bootstrap", shared.kubeconfigPath, initScheme(), framework.WithMachineLogCollector(byoHostLogCollector{}))

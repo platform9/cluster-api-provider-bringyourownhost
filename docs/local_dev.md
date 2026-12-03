@@ -70,13 +70,27 @@ E2E_UBUNTU_VERSION=24.04 GINKGO_FOCUS='\[PR-Blocking\]' make test-e2e-linux-vm
 ```
 
 22.04 supports only Kubernetes v1.31. To run it, set `KUBERNETES_VERSION`, `E2E_K8S_VERSION_FROM` and
-`E2E_K8S_VERSION_TO` to v1.31 patches. The upgrade specs default to v1.31.0 and v1.31.2.
+`E2E_K8S_VERSION_TO` to v1.31 patches. The upgrade specs default to v1.35.11 and v1.36.7, which
+22.04 can't install. Setting `E2E_K8S_VERSION_TO` also needs `E2E_ETCD_VERSION_TO` and
+`E2E_COREDNS_VERSION_TO`. `.ci/e2e-matrix.json` has no entry for v1.31, so use the kubeadm v1.31.2
+defaults:
+
+```bash
+yes | make test-e2e \
+  E2E_UBUNTU_VERSION=22.04 \
+  KUBERNETES_VERSION=v1.31.2 \
+  E2E_K8S_VERSION_FROM=v1.31.0 \
+  E2E_K8S_VERSION_TO=v1.31.2 \
+  E2E_ETCD_VERSION_TO=3.5.15-0 \
+  E2E_COREDNS_VERSION_TO=v1.11.3
+```
 
 The image keeps the `byoh/node:e2e` tag, so rebuild it (`make prepare-byoh-docker-host-image
 E2E_UBUNTU_VERSION=...`, which `test-e2e` does for you) after changing the version. In CI, the `e2e-suite`
 workflow runs a matrix: pull requests and `ci-*` tags run Ubuntu 26.04 with Kubernetes v1.36.7, and
-pushes to main also run Ubuntu 24.04 with it. A manual run picks one cell through its `ubuntu_version`
-and `kubernetes_version` inputs, or runs the whole main set with `cells: main`.
+pushes to main run both Ubuntu releases (26.04 and 24.04) across Kubernetes v1.34.13, v1.35.11 and
+v1.36.7. A manual run picks one cell through its `ubuntu_version` and `kubernetes_version` inputs, or
+runs the whole main set with `cells: main`.
 
 ### Known gotchas
 

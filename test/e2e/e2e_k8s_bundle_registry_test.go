@@ -127,8 +127,8 @@ func TestUpgradeVersions(t *testing.T) {
 	}{
 		{
 			name:     "empty env uses the defaults",
-			wantFrom: "v1.31.0",
-			wantTo:   "v1.31.2",
+			wantFrom: "v1.35.11",
+			wantTo:   "v1.36.7",
 		},
 		{
 			name:     "set env overrides both",
@@ -152,15 +152,19 @@ func TestUpgradeVersions(t *testing.T) {
 	}
 }
 
-// e2eMatrixSet is one set in .ci/e2e-matrix.json: the cells are every Ubuntu release against every
-// Kubernetes version.
-type e2eMatrixSet struct {
-	Ubuntu     []string `json:"ubuntu"`
-	Kubernetes []string `json:"kubernetes"`
+// e2eMatrixCell is the values of the pull_request cell in .ci/e2e-matrix.json, which local runs
+// default to.
+type e2eMatrixCell struct {
+	ubuntu      string
+	kubernetes  string
+	upgradeFrom string
+	etcd        string
+	coreDNS     string
 }
 
-// loadPullRequestSet reads the set CI runs for pull requests, which local runs default to.
-func loadPullRequestSet(t *testing.T) e2eMatrixSet {
+// loadPullRequestCell reads .ci/e2e-matrix.json and joins the pull_request set's one Ubuntu release
+// and one Kubernetes version with that version's row in the kubernetes table.
+func loadPullRequestCell(t *testing.T) e2eMatrixCell {
 	t.Helper()
 	repoRoot, err := resolveRepoRoot(t.Context())
 	require.NoError(t, err)
@@ -168,17 +172,112 @@ func loadPullRequestSet(t *testing.T) e2eMatrixSet {
 	require.NoError(t, err)
 
 	var matrix struct {
-		PullRequest e2eMatrixSet `json:"pull_request"`
+		PullRequest struct {
+			Ubuntu     []string `json:"ubuntu"`
+			Kubernetes []string `json:"kubernetes"`
+		} `json:"pull_request"`
+		Kubernetes map[string]struct {
+			UpgradeFrom string `json:"upgrade_from"`
+			Etcd        string `json:"etcd"`
+			CoreDNS     string `json:"coredns"`
+		} `json:"kubernetes"`
 	}
 	err = json.Unmarshal(data, &matrix)
 	require.NoError(t, err)
-	return matrix.PullRequest
+	require.Len(t, matrix.PullRequest.Ubuntu, 1, "pull_request.ubuntu in .ci/e2e-matrix.json must hold one release")
+	require.Len(t, matrix.PullRequest.Kubernetes, 1, "pull_request.kubernetes in .ci/e2e-matrix.json must hold one version")
+
+	version := matrix.PullRequest.Kubernetes[0]
+	details, ok := matrix.Kubernetes[version]
+	require.True(t, ok, "kubernetes in .ci/e2e-matrix.json has no row for %q", version)
+	return e2eMatrixCell{
+		ubuntu:      matrix.PullRequest.Ubuntu[0],
+		kubernetes:  version,
+		upgradeFrom: details.UpgradeFrom,
+		etcd:        details.Etcd,
+		coreDNS:     details.CoreDNS,
+	}
 }
 
 func TestDefaultsMatchPullRequestCell(t *testing.T) {
-	pullRequest := loadPullRequestSet(t)
+	cell := loadPullRequestCell(t)
 
-	require.Len(t, pullRequest.Ubuntu, 1, "the pull_request set in .ci/e2e-matrix.json must be one cell")
-	assert.Equal(t, pullRequest.Ubuntu[0], defaultE2EUbuntuVersion,
+	assert.Equal(t, cell.ubuntu, defaultE2EUbuntuVersion,
 		"defaultE2EUbuntuVersion must equal pull_request.ubuntu in .ci/e2e-matrix.json")
+	assert.Equal(t, cell.upgradeFrom, defaultUpgradeFrom,
+		"defaultUpgradeFrom must equal upgrade_from of the pull_request Kubernetes version in .ci/e2e-matrix.json")
+	assert.Equal(t, cell.kubernetes, defaultUpgradeTo,
+		"defaultUpgradeTo must equal pull_request.kubernetes in .ci/e2e-matrix.json")
+	assert.Equal(t, cell.etcd, defaultUpgradeEtcd,
+		"defaultUpgradeEtcd must equal etcd of the pull_request Kubernetes version in .ci/e2e-matrix.json")
+	assert.Equal(t, cell.coreDNS, defaultUpgradeCoreDNS,
+		"defaultUpgradeCoreDNS must equal coredns of the pull_request Kubernetes version in .ci/e2e-matrix.json")
+}
+
+func TestUpgradeImageTags(t *testing.T) {
+	testCases := []struct {
+		name        string
+		to          string
+		etcd        string
+		coreDNS     string
+		wantEtcd    string
+		wantCoreDNS string
+		wantErr     string
+	}{
+		{
+			name:        "empty env uses the defaults",
+			wantEtcd:    "3.6.8-0",
+			wantCoreDNS: "v1.14.2",
+		},
+		{
+			name:        "set env overrides both",
+			to:          "v1.34.13",
+			etcd:        "3.6.5-0",
+			coreDNS:     "v1.12.1",
+			wantEtcd:    "3.6.5-0",
+			wantCoreDNS: "v1.12.1",
+		},
+		{
+			name:    "TO set without tags errors",
+			to:      "v1.34.13",
+			wantErr: "E2E_K8S_VERSION_TO is set without E2E_ETCD_VERSION_TO and E2E_COREDNS_VERSION_TO: the etcd and CoreDNS tags are the target release's kubeadm defaults, and .ci/e2e-matrix.json lists them for matrix versions",
+		},
+		{
+			name:    "TO set, only etcd set",
+			to:      "v1.34.13",
+			etcd:    "3.6.5-0",
+			wantErr: "E2E_K8S_VERSION_TO is set without E2E_COREDNS_VERSION_TO: the etcd and CoreDNS tags are the target release's kubeadm defaults, and .ci/e2e-matrix.json lists them for matrix versions",
+		},
+		{
+			name:    "TO set, only CoreDNS set",
+			to:      "v1.34.13",
+			coreDNS: "v1.12.1",
+			wantErr: "E2E_K8S_VERSION_TO is set without E2E_ETCD_VERSION_TO: the etcd and CoreDNS tags are the target release's kubeadm defaults, and .ci/e2e-matrix.json lists them for matrix versions",
+		},
+		{
+			name:        "TO unset, tags set",
+			etcd:        "3.6.5-0",
+			coreDNS:     "v1.12.1",
+			wantEtcd:    "3.6.5-0",
+			wantCoreDNS: "v1.12.1",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(upgradeToEnvVar, tc.to)
+			t.Setenv(upgradeEtcdEnvVar, tc.etcd)
+			t.Setenv(upgradeCoreDNSEnvVar, tc.coreDNS)
+
+			etcd, coreDNS, err := upgradeImageTags()
+
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantEtcd, etcd)
+			assert.Equal(t, tc.wantCoreDNS, coreDNS)
+		})
+	}
 }
