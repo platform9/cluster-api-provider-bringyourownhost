@@ -233,9 +233,11 @@ func buildByohctlBinary(ctx context.Context) (string, error) {
 var _ = SynchronizedBeforeSuite(func() []byte {
 	// Before all ParallelNodes.
 
+	var err error
+
 	// A missing tag fails here in seconds, before the bootstrap cluster and the bundles are built.
 	By("checking the upgrade image tags")
-	_, _, err := upgradeImageTags()
+	_, _, err = upgradeImageTags()
 	Expect(err).NotTo(HaveOccurred())
 
 	Expect(configPath).To(BeAnExistingFile(), "Invalid test suite argument. e2e.config should be an existing file.")

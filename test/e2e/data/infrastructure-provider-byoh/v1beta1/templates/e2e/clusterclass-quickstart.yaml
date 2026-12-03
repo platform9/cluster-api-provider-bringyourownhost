@@ -129,6 +129,7 @@ spec:
             matchResources:
               controlPlane: true
           jsonPatches:
+            # This add replaces the whole etcd block. Move any etcd setting added to the template into this patch.
             - op: add
               path: "/spec/template/spec/kubeadmConfigSpec/clusterConfiguration/etcd"
               valueFrom:
