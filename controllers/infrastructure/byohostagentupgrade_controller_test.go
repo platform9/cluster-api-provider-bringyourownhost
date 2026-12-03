@@ -10,12 +10,15 @@ import (
 	"time"
 
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/record"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	"sigs.k8s.io/cluster-api/util/patch"
@@ -376,4 +379,44 @@ func TestByoHostAgentUpgradeController_RetryAfterEarlierFailedRollout(t *testing
 	upgrade = reconcileUpgrade(t, upgrade)
 	assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
 	assert.Contains(t, upgrade.Status.FailedHosts, host.Name)
+}
+
+// laggingClockClient shifts ByoHostAgentUpgrade creationTimestamps forward, as
+// if the controller's clock were behind the API server's.
+type laggingClockClient struct {
+	client.Client
+	lag time.Duration
+}
+
+func (c laggingClockClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	err := c.Client.Get(ctx, key, obj, opts...)
+	if upgrade, ok := obj.(*infrastructurev1beta1.ByoHostAgentUpgrade); ok && err == nil {
+		upgrade.CreationTimestamp = metav1.NewTime(upgrade.CreationTimestamp.Add(c.lag))
+	}
+	return err
+}
+
+func TestByoHostAgentUpgradeController_AssignedAtNotBeforeCreation(t *testing.T) {
+	cohort := "lagging-clock"
+	host := newCohortHost(t, cohort, cohort+"-host-", true, "v1.0.0")
+	upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
+	r := &controllers.ByoHostAgentUpgradeReconciler{
+		Client:   laggingClockClient{Client: directClient, lag: time.Hour},
+		Scheme:   scheme.Scheme,
+		Recorder: record.NewFakeRecorder(32),
+	}
+	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: upgrade.Name, Namespace: upgrade.Namespace}}
+
+	_, err := r.Reconcile(context.Background(), req)
+	require.NoError(t, err)
+	first := refreshHost(t, host).Spec.DesiredAgent
+	require.NotNil(t, first)
+	createdAt := metav1.NewTime(upgrade.CreationTimestamp.Add(time.Hour))
+	assert.True(t, first.AssignedAt.Equal(&createdAt), "assignedAt must be clamped to creationTimestamp")
+
+	// Without the clamp, the next reconcile would see an earlier rollout's
+	// assignment and reassign the host.
+	_, err = r.Reconcile(context.Background(), req)
+	require.NoError(t, err)
+	assert.True(t, refreshHost(t, host).Spec.DesiredAgent.SameAssignment(first), "the host must not be reassigned")
 }

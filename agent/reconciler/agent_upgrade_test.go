@@ -392,3 +392,19 @@ func TestHostReconciler_ExecuteAgentUpgrade_ConvergedClearsFailure(t *testing.T)
 	assert.True(t, conditions.IsTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded))
 	assert.Nil(t, byoHost.Status.FailedAgentUpgrade)
 }
+
+func TestHostReconciler_ExecuteAgentUpgrade_LocalErrorIsRetried(t *testing.T) {
+	u, byoHost, key := setupUpgradeCase(t, familyDebianBinary, "upgrade-local-error",
+		&infrastructurev1beta1.DesiredAgentSpec{
+			Version:    "v-new",
+			PackageURL: "registry.example.com/agent-bundle:v-new",
+		})
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing")) // os.MkdirTemp fails
+
+	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+	require.Error(t, err, "a local error must fail the reconcile so it's retried")
+
+	assert.Equal(t, 0, u.packagePuller.PullCallCount())
+	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
+	assert.Nil(t, byoHost.Status.FailedAgentUpgrade, "a local error isn't a failed assignment")
+}
