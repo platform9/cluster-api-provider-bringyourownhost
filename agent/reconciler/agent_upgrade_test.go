@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/cloudinit/cloudinitfakes"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/reconciler"
@@ -17,8 +18,10 @@ import (
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	controllerruntime "sigs.k8s.io/controller-runtime"
 )
@@ -174,7 +177,7 @@ func TestHostReconciler_ExecuteAgentUpgrade_PullFailure(t *testing.T) {
 	u.packagePuller.PullReturns(assert.AnError)
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.Error(t, err)
+	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.cmdRunner.RunCmdCallCount())
 	assert.Equal(t, 0, u.exitCallCount)
@@ -182,6 +185,7 @@ func TestHostReconciler_ExecuteAgentUpgrade_PullFailure(t *testing.T) {
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.AgentPackagePullFailedReason, cond.Reason)
+	assertUpgradeFailureRecorded(t, byoHost)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_EmptyBundle(t *testing.T) {
@@ -193,13 +197,14 @@ func TestHostReconciler_ExecuteAgentUpgrade_EmptyBundle(t *testing.T) {
 	u.packagePuller.PullStub = func(_ context.Context, _, _ string) error { return nil } // empty bundle
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.Error(t, err)
+	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.cmdRunner.RunCmdCallCount())
 	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.PackageBundleInvalidReason, cond.Reason)
+	assertUpgradeFailureRecorded(t, byoHost)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_AmbiguousBundle(t *testing.T) {
@@ -215,13 +220,14 @@ func TestHostReconciler_ExecuteAgentUpgrade_AmbiguousBundle(t *testing.T) {
 	}
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.Error(t, err)
+	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.cmdRunner.RunCmdCallCount())
 	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.PackageBundleInvalidReason, cond.Reason)
+	assertUpgradeFailureRecorded(t, byoHost)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_ChecksumMismatch(t *testing.T) {
@@ -237,13 +243,14 @@ func TestHostReconciler_ExecuteAgentUpgrade_ChecksumMismatch(t *testing.T) {
 	}
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.Error(t, err)
+	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.cmdRunner.RunCmdCallCount())
 	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.PackageChecksumMismatchReason, cond.Reason)
+	assertUpgradeFailureRecorded(t, byoHost)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_InstallFailure(t *testing.T) {
@@ -259,13 +266,14 @@ func TestHostReconciler_ExecuteAgentUpgrade_InstallFailure(t *testing.T) {
 	u.cmdRunner.RunCmdReturns(assert.AnError)
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.Error(t, err)
+	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.exitCallCount)
 	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.PackageInstallFailedReason, cond.Reason)
+	assertUpgradeFailureRecorded(t, byoHost)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_SuccessDebian(t *testing.T) {
@@ -310,4 +318,77 @@ func TestHostReconciler_ExecuteAgentUpgrade_SuccessRHEL(t *testing.T) {
 	assert.Equal(t, fmt.Sprintf("rpm -Uvh %s", artifactPath), cmd)
 	assert.NotContains(t, cmd, "--oldpackage")
 	require.Equal(t, 1, u.exitCallCount)
+}
+
+// assertUpgradeFailureRecorded checks the failure was recorded and the reconcile carried on.
+func assertUpgradeFailureRecorded(t *testing.T, byoHost *infrastructurev1beta1.ByoHost) {
+	t.Helper()
+	assert.True(t, byoHost.Spec.DesiredAgent.SameAssignment(byoHost.Status.FailedAgentUpgrade),
+		"the failed assignment must be recorded")
+	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
+		"the rest of the host reconcile must still run")
+}
+
+// failedUpgradeHost creates a host that already failed failedAssignment.
+func failedUpgradeHost(t *testing.T, hostName string, desired, failedAssignment *infrastructurev1beta1.DesiredAgentSpec) (*upgradeTestReconciler, *infrastructurev1beta1.ByoHost, types.NamespacedName) {
+	t.Helper()
+	u, byoHost, key := setupUpgradeCase(t, familyDebianBinary, hostName, desired)
+	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded,
+		infrastructurev1beta1.AgentPackagePullFailedReason, clusterv1.ConditionSeverityWarning, "")
+	byoHost.Status.FailedAgentUpgrade = failedAssignment
+	require.NoError(t, k8sClient.Status().Update(t.Context(), byoHost))
+	return u, byoHost, key
+}
+
+func TestHostReconciler_ExecuteAgentUpgrade_SkipsAssignmentThatAlreadyFailed(t *testing.T) {
+	desired := &infrastructurev1beta1.DesiredAgentSpec{
+		Version:    "v-new",
+		PackageURL: "registry.example.com/agent-bundle:v-new",
+		AssignedAt: metav1.NewTime(time.Now().Truncate(time.Second)),
+	}
+	u, byoHost, key := failedUpgradeHost(t, "upgrade-skip-failed", desired, desired.DeepCopy())
+
+	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	assert.Equal(t, 0, u.packagePuller.PullCallCount(), "the failed assignment must not be retried")
+	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
+	assert.True(t, conditions.IsFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded))
+	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
+		"the rest of the host reconcile must still run")
+}
+
+func TestHostReconciler_ExecuteAgentUpgrade_RetriesNewAssignment(t *testing.T) {
+	failedAt := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+	desired := &infrastructurev1beta1.DesiredAgentSpec{
+		Version:    "v-new",
+		PackageURL: "registry.example.com/agent-bundle:v-new",
+		AssignedAt: metav1.NewTime(time.Now().Truncate(time.Second)),
+	}
+	failedAssignment := desired.DeepCopy()
+	failedAssignment.AssignedAt = failedAt
+	u, _, key := failedUpgradeHost(t, "upgrade-retry-new", desired, failedAssignment)
+	u.packagePuller.PullStub = func(_ context.Context, _, destDir string) error {
+		writeFixtureArtifact(t, destDir, "agent.deb", "content")
+		return nil
+	}
+
+	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, u.packagePuller.PullCallCount(), "a new assignment must be tried")
+	assert.Equal(t, 1, u.exitCallCount)
+}
+
+func TestHostReconciler_ExecuteAgentUpgrade_ConvergedClearsFailure(t *testing.T) {
+	desired := &infrastructurev1beta1.DesiredAgentSpec{Version: "v-running"}
+	u, byoHost, key := failedUpgradeHost(t, "upgrade-converged-clears", desired,
+		&infrastructurev1beta1.DesiredAgentSpec{Version: "v-other"})
+
+	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+	require.NoError(t, err)
+
+	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
+	assert.True(t, conditions.IsTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded))
+	assert.Nil(t, byoHost.Status.FailedAgentUpgrade)
 }

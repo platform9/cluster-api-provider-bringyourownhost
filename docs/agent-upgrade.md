@@ -61,7 +61,8 @@ On a mismatch between `desiredAgent.version` and its own version, the agent:
    | `PackageInstallFailed` | `dpkg`/`rpm` exited non-zero. |
 
    `desiredAgent` is left untouched on failure — retrying is the rollout controller's job, not the
-   agent's.
+   agent's. The agent copies the failed assignment to `status.failedAgentUpgrade` and doesn't try it
+   again; the rest of the host's reconcile carries on. Any new assignment is tried.
 
 Two labels are set automatically on every `ByoHost` at registration
 (`agent/registration/host_registrar.go`), used for targeting a `ByoHostAgentUpgrade` at a specific
@@ -148,7 +149,9 @@ Two distinct "can't proceed right now" states exist, and they behave differently
   in-flight past `perHostTimeout`. `phase` becomes `Failed` permanently — **no further hosts are
   ever selected by this object again**, and already-upgraded hosts are left as-is. There is no
   automatic retry and no automatic rollback of any kind. To retry, fix the underlying problem
-  (e.g. a corrected `packageURL`) and create a **new** `ByoHostAgentUpgrade`.
+  (e.g. a corrected `packageURL`) and create a **new** `ByoHostAgentUpgrade`. The same
+  `targetVersion` is fine: hosts assigned by an earlier rollout are assigned again with the new
+  object's package.
 
 ## Rollback
 
