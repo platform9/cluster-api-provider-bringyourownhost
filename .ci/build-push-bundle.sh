@@ -1,6 +1,4 @@
-set -ex
-echo 'alias shasum="sha512sum"' >> ~/.bashrc
-source ~/.bashrc
+set -eu
 
 
 export BUILD_ONLY=${BUILD_ONLY:-1}
@@ -12,7 +10,6 @@ export ARCH=${ARCH:-amd64}
 export CRITOOL_VERSION=${CRITOOL_VERSION:-1.32.0-1.1}
 export UBUNTU_VERSION=${UBUNTU_VERSION:-"22.04"} # Default to 22.04, can be overridden
 
-#alias shasum="sha512sum"
 echo "installing imgpkg"
 curl -LO https://github.com/carvel-dev/imgpkg/releases/download/v0.43.1/imgpkg-linux-amd64
 mv imgpkg-linux-amd64 installer/bundle_builder/imgpkg
