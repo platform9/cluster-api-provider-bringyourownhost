@@ -7,8 +7,6 @@ on:
         description: Ubuntu version of the bundle
         type: choice
         options:
-          - "20.04"
-          - "22.04"
           - "24.04"
           - "26.04"
         default: "26.04"
