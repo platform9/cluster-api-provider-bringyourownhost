@@ -1,0 +1,65 @@
+name: Build OS Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      ubuntu_version:
+        description: Ubuntu version of the bundle
+        type: choice
+        options:
+          - "20.04"
+          - "22.04"
+          - "24.04"
+          - "26.04"
+        default: "26.04"
+      bundle_version:
+        description: Tag pushed to quay.io (example v1.32.2)
+        type: string
+        required: true
+      kubernetes_version:
+        description: Kubernetes package version (example 1.32.2-1.1)
+        type: string
+        required: true
+      kubernetes_major_version:
+        description: Kubernetes minor release line (example v1.32)
+        type: string
+        required: true
+      containerd_version:
+        description: containerd version (example 1.7.26)
+        type: string
+        required: true
+      critool_version:
+        description: cri-tools package version (example 1.32.0-1.1)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-os-bundle-${{ inputs.ubuntu_version }}-${{ inputs.bundle_version }}
+  cancel-in-progress: false
+
+jobs:
+  build-os-bundle:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Log in to Quay
+        uses: docker/login-action@v3
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_TOKEN }}
+
+      - name: Build and push OS bundle
+        env:
+          UBUNTU_VERSION: ${{ inputs.ubuntu_version }}
+          BUNDLE_VERSION: ${{ inputs.bundle_version }}
+          KUBERNETES_VERSION: ${{ inputs.kubernetes_version }}
+          KUBERNETES_MAJOR_VERSION: ${{ inputs.kubernetes_major_version }}
+          CONTAINERD_VERSION: ${{ inputs.containerd_version }}
+          CRITOOL_VERSION: ${{ inputs.critool_version }}
+        run: bash .ci/build-push-bundle.sh
