@@ -81,6 +81,9 @@ func TestHostReconciler_AfterMove(t *testing.T) {
 
 		// the agent can reconcile before the controller restores machineRef
 		require.NoError(t, reconcile(t, r, key))
+		persisted := getByoHost(t, key)
+		assert.True(t, conditions.IsTrue(persisted, infrastructurev1beta1.K8sNodeBootstrapSucceeded))
+		assert.True(t, conditions.IsTrue(persisted, infrastructurev1beta1.K8sComponentsInstallationSucceeded))
 		updateByoHost(t, key, func(h *infrastructurev1beta1.ByoHost) { h.Status.MachineRef = machineRef })
 		require.NoError(t, reconcile(t, r, key))
 
@@ -150,6 +153,64 @@ func TestHostReconciler_InstallAnnotations(t *testing.T) {
 			byoHost := getByoHost(t, key)
 			assert.Equal(t, attachedMachine, byoHost.Annotations[infrastructurev1beta1.K8sInstalledForAnnotation])
 			assert.Equal(t, attachedMachine, byoHost.Annotations[infrastructurev1beta1.K8sBootstrappedForAnnotation])
+		})
+	}
+}
+
+func TestHostReconciler_BackfillsInstallAnnotations(t *testing.T) {
+	testCases := []struct {
+		name     string
+		hostName string
+		labels   map[string]string
+		check    func(t *testing.T, annotations map[string]string)
+	}{
+		{
+			name:     "attached host with true conditions",
+			hostName: "backfill-attached",
+			labels:   map[string]string{infrastructurev1beta1.AttachedByoMachineLabel: attachedMachine},
+			check: func(t *testing.T, annotations map[string]string) {
+				assert.Equal(t, attachedMachine, annotations[infrastructurev1beta1.K8sInstalledForAnnotation])
+				assert.Equal(t, attachedMachine, annotations[infrastructurev1beta1.K8sBootstrappedForAnnotation])
+			},
+		},
+		{
+			name:     "host without attached machine label",
+			hostName: "backfill-unattached",
+			labels:   nil,
+			check: func(t *testing.T, annotations map[string]string) {
+				assert.NotContains(t, annotations, infrastructurev1beta1.K8sInstalledForAnnotation)
+				assert.NotContains(t, annotations, infrastructurev1beta1.K8sBootstrappedForAnnotation)
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cmdRunner := &cloudinitfakes.FakeICmdRunner{}
+			fileWriter := &cloudinitfakes.FakeIFileWriter{}
+			r := &reconciler.HostReconciler{
+				Client:         k8sClient,
+				CmdRunner:      cmdRunner,
+				FileWriter:     fileWriter,
+				TemplateParser: &cloudinitfakes.FakeITemplateParser{},
+				Recorder:       record.NewFakeRecorder(32),
+			}
+			key := newInstallReadyByoHost(t, tc.hostName)
+			updateByoHost(t, key, func(h *infrastructurev1beta1.ByoHost) {
+				h.Labels = tc.labels
+				conditions.MarkTrue(h, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+				conditions.MarkTrue(h, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+			})
+			byoHost := getByoHost(t, key)
+			assert.NotContains(t, byoHost.Annotations, infrastructurev1beta1.K8sInstalledForAnnotation)
+			assert.NotContains(t, byoHost.Annotations, infrastructurev1beta1.K8sBootstrappedForAnnotation)
+
+			_, err := r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+			require.NoError(t, err)
+
+			assert.Zero(t, cmdRunner.RunCmdCallCount())
+			assert.Zero(t, fileWriter.WriteToFileCallCount())
+			tc.check(t, getByoHost(t, key).Annotations)
 		})
 	}
 }
