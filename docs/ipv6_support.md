@@ -15,7 +15,9 @@ behavior that already exists in the current code, verified while auditing IPv6 s
 - **Host registration and network status.** The agent enumerates every interface and address on
   the host (`net.Interfaces()`/`iface.Addrs()`), and independently checks for a default route on
   both IPv4 and IPv6. A host with only an IPv6 default route (no IPv4 gateway at all) still
-  registers correctly and gets its default interface detected.
+  registers correctly and gets its default interface detected. When the IPv4 and IPv6 default
+  routes are on different NICs, both NICs are marked `isDefault`, and the default interface
+  (kube-vip's `vip_interface`, and where a reset removes the VIP) is the IPv4 one.
 - **Control-plane VIP failover.** The kube-vip static pod every BYOH control-plane template ships
   is configured with `vip_arp: "true"`. kube-vip inspects the VIP address itself and automatically
   sends IPv4 gratuitous ARP or IPv6 neighbor advertisements (NDP) accordingly — there is no separate
@@ -42,6 +44,55 @@ address on the same subnet as your control-plane hosts, and not one already in u
 
 For a multi-node control plane, the hosts also need real IPv6 (or dual-stack) connectivity to each
 other on that subnet — same requirement as IPv4, just for the other address family.
+
+## Node IPs on dual-stack hosts
+
+BYOH has no cloud provider to set a node's addresses, so a dual-stack node needs kubelet's
+`--node-ip=<IPv4>,<IPv6>`. The value is different on every host, and the bootstrap data is rendered
+before a host is picked, so the agent fills it in. Templates read two values:
+
+| Template value | What the agent picks |
+|---|---|
+| `{{ .NodeIPv4 }}` | The first IPv4 address on the IPv4 default-route interface |
+| `{{ .NodeIPv6 }}` | The one global IPv6 address, ULA included, on the interfaces marked `isDefault` in the ByoHost's `status.network` |
+
+For example, in a v1beta1 `KubeadmConfigTemplate`'s `spec.template.spec`:
+
+```yaml
+joinConfiguration:
+  nodeRegistration:
+    kubeletExtraArgs:
+      node-ip: "{{ .NodeIPv4 }},{{ .NodeIPv6 }}"
+```
+
+The agent picks both addresses when it registers, from the same data it reports in
+`status.network`. So you can check a host before using it: it needs exactly one global IPv6 address
+across its `isDefault` interfaces. Addresses on other interfaces are never used. This includes
+`cilium_host`, which keeps a pod-range address after a reset.
+
+If the host has no such address, or more than one, the bootstrap fails instead of guessing. The
+`BootstrapK8sNodeFailed` event and the `K8sNodeBootstrapSucceeded` condition on the ByoHost say why,
+for example:
+
+```text
+error calling NodeIPv6: no IPv6 node address: 2 global IPv6 addresses on default-route interfaces ens3 (2001:db8::5, 2001:db8::abcd); leave one, then restart the agent
+```
+
+To fix the host:
+
+- Put its IPv6 address on the interface that has the IPv6 default route, or on the IPv4
+  default-route interface.
+- Leave one global IPv6 address on those interfaces. Turn off temporary addresses
+  (`net.ipv6.conf.<interface>.use_tempaddr=0`).
+- Restart the agent with `systemctl restart pf9-byohost-agent`. It picks the addresses again, and
+  the bootstrap retries on its own.
+
+The addresses stay fixed until the agent restarts. If a host's addresses change after the agent
+started, restart the agent before the host is used.
+
+Templates that don't use `.NodeIPv4` or `.NodeIPv6` are unaffected. A host running an older agent
+fails a template that does use them, with `can't evaluate field NodeIPv6`. IPv6-only hosts and
+IPv6-first ordering are not covered.
 
 ## Things to check if the control-plane VIP doesn't fail over
 

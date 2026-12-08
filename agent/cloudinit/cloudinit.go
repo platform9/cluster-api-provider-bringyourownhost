@@ -40,6 +40,24 @@ type Files struct {
 	Append      bool   `json:"append,omitempty"`
 }
 
+// TemplateError is a failure to render a bootstrap file from the host's
+// details, for example a dual-stack template on a host without an IPv6 node
+// address. Its text names the file and the failing template action, never the
+// file's content, so it is safe to show outside the host. Other Execute errors
+// can carry the bootstrap data itself, kubeadm join token included.
+type TemplateError struct {
+	Path string
+	Err  error
+}
+
+func (e *TemplateError) Error() string {
+	return fmt.Sprintf("error parse template content for %s: %v", e.Path, e.Err)
+}
+
+func (e *TemplateError) Unwrap() error {
+	return e.Err
+}
+
 // Execute performs the following operations on the bootstrap script
 //   - parse the script to get the cloudinit data
 //   - execute the write_files directive
@@ -65,7 +83,7 @@ func (se ScriptExecutor) Execute(ctx context.Context, bootstrapScript string) er
 
 		cloudInitData.FilesToWrite[i].Content, err = se.ParseTemplateExecutor.ParseTemplate(cloudInitData.FilesToWrite[i].Content)
 		if err != nil {
-			return errors.Wrap(err, fmt.Sprintf("error parse template content for %s", cloudInitData.FilesToWrite[i].Path))
+			return &TemplateError{Path: cloudInitData.FilesToWrite[i].Path, Err: err}
 		}
 
 		err = se.WriteFilesExecutor.WriteToFile(&cloudInitData.FilesToWrite[i])

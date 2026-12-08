@@ -5,6 +5,7 @@
 package registration
 
 import (
+	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -144,6 +145,75 @@ func TestHostRegistrar_Register(t *testing.T) {
 			assert.NotEmpty(t, stored.Status.HostDetails.Architecture)
 			assert.Contains(t, stored.Labels, infrastructurev1beta1.HostArchitectureLabel)
 			assert.Subset(t, stored.Labels, tc.wantLabels)
+		})
+	}
+}
+
+// A host with its IPv4 and IPv6 default routes on different NICs gets both NICs
+// marked default, but DefaultNetworkInterfaceName stays the IPv4 NIC whatever
+// the interface order: reset removes the control-plane VIP from that NIC.
+func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
+	t.Parallel()
+
+	ens3 := netInterface{Name: "ens3", Flags: net.FlagUp, Addrs: []net.Addr{addrOf("10.10.7.200")}}
+	ens4 := netInterface{Name: "ens4", Flags: net.FlagUp, Addrs: []net.Addr{addrOf("2001:db8::2159")}}
+
+	testCases := []struct {
+		name        string
+		ifaces      []netInterface
+		ipv4        func() (net.IP, error)
+		ipv6        func() (net.IP, error)
+		wantName    string
+		wantDefault []string
+	}{
+		{
+			name:        "IPv4 NIC listed first",
+			ifaces:      []netInterface{ens3, ens4},
+			ipv4:        fixedDefaultRoute("10.10.7.200"),
+			ipv6:        fixedDefaultRoute("2001:db8::2159"),
+			wantName:    "ens3",
+			wantDefault: []string{"ens3", "ens4"},
+		},
+		{
+			name:        "IPv6 NIC listed first",
+			ifaces:      []netInterface{ens4, ens3},
+			ipv4:        fixedDefaultRoute("10.10.7.200"),
+			ipv6:        fixedDefaultRoute("2001:db8::2159"),
+			wantName:    "ens3",
+			wantDefault: []string{"ens3", "ens4"},
+		},
+		{
+			name:        "no IPv4 default route",
+			ifaces:      []netInterface{ens3, ens4},
+			ipv4:        noDefaultRoute,
+			ipv6:        fixedDefaultRoute("2001:db8::2159"),
+			wantName:    "ens4",
+			wantDefault: []string{"ens4"},
+		},
+		{
+			name:     "no default route",
+			ifaces:   []netInterface{ens3, ens4},
+			ipv4:     noDefaultRoute,
+			ipv6:     noDefaultRoute,
+			wantName: "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			hr := HostRegistrar{}
+			status := hr.getNetworkStatus(tc.ipv4, tc.ipv6, fakeInterfaces(tc.ifaces, nil))
+
+			var gotDefault []string
+			for _, s := range status {
+				if s.IsDefault {
+					gotDefault = append(gotDefault, s.NetworkInterfaceName)
+				}
+			}
+			assert.ElementsMatch(t, tc.wantDefault, gotDefault)
+			assert.Equal(t, tc.wantName, hr.ByoHostInfo.DefaultNetworkInterfaceName)
 		})
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/cloudinit/cloudinitfakes"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/reconciler"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	eventutils "github.com/platform9/cluster-api-provider-bringyourownhost/test/utils/events"
 )
 
 const attachedMachine = "default.machine-1"
@@ -150,6 +151,72 @@ func TestHostReconciler_InstallAnnotations(t *testing.T) {
 			byoHost := getByoHost(t, key)
 			assert.Equal(t, attachedMachine, byoHost.Annotations[infrastructurev1beta1.K8sInstalledForAnnotation])
 			assert.Equal(t, attachedMachine, byoHost.Annotations[infrastructurev1beta1.K8sBootstrappedForAnnotation])
+		})
+	}
+}
+
+// A template error is shown on the ByoHost, in the BootstrapK8sNodeFailed
+// event and the condition, so an operator sees why the bootstrap failed (for
+// example, no IPv6 node address). Other bootstrap errors are not: they can
+// carry the bootstrap data, join token included.
+func TestHostReconciler_BootstrapFailureReason(t *testing.T) {
+	const templateReason = `error parse template content for fake/path: ` +
+		`executing "byoh" at <.NodeIPv6>: error calling NodeIPv6: no IPv6 node address`
+
+	testCases := []struct {
+		name       string
+		setup      func(*cloudinitfakes.FakeICmdRunner, *cloudinitfakes.FakeITemplateParser)
+		wantReason string
+	}{
+		{
+			name: "bootstrap-template-error",
+			setup: func(_ *cloudinitfakes.FakeICmdRunner, parser *cloudinitfakes.FakeITemplateParser) {
+				parser.ParseTemplateReturns("", errors.New(`executing "byoh" at <.NodeIPv6>: error calling NodeIPv6: no IPv6 node address`))
+			},
+			wantReason: templateReason,
+		},
+		{
+			name: "bootstrap-command-error",
+			setup: func(cmdRunner *cloudinitfakes.FakeICmdRunner, _ *cloudinitfakes.FakeITemplateParser) {
+				// call 0 runs the install script, call 1 the bootstrap command
+				cmdRunner.RunCmdReturnsOnCall(1, errors.New("exit status 1"))
+			},
+			wantReason: "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cmdRunner := &cloudinitfakes.FakeICmdRunner{}
+			parser := &cloudinitfakes.FakeITemplateParser{}
+			tc.setup(cmdRunner, parser)
+			recorder := record.NewFakeRecorder(32)
+			r := &reconciler.HostReconciler{
+				Client:         k8sClient,
+				CmdRunner:      cmdRunner,
+				FileWriter:     &cloudinitfakes.FakeIFileWriter{},
+				TemplateParser: parser,
+				Recorder:       recorder,
+			}
+			key := newMovedByoHost(t, tc.name, "")
+
+			// install and bootstrap run in separate reconciles
+			_, err := r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+			require.NoError(t, err)
+			_, err = r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+			require.Error(t, err)
+
+			cond := conditions.Get(getByoHost(t, key), infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+			require.NotNil(t, cond)
+			assert.Equal(t, corev1.ConditionFalse, cond.Status)
+			assert.Equal(t, infrastructurev1beta1.CloudInitExecutionFailedReason, cond.Reason)
+			assert.Equal(t, tc.wantReason, cond.Message)
+
+			wantEvent := "Warning BootstrapK8sNodeFailed k8s Node Bootstrap failed"
+			if tc.wantReason != "" {
+				wantEvent += ": " + tc.wantReason
+			}
+			assert.Contains(t, eventutils.CollectEvents(recorder.Events), wantEvent)
 		})
 	}
 }

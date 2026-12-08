@@ -179,12 +179,9 @@ func setupTemplateParser() *cloudinit.TemplateParser {
 	if info.DefaultNetworkInterfaceName == "" && info.ByoHostName == "" {
 		return nil
 	}
-	return &cloudinit.TemplateParser{
-		Template: registration.HostInfo{
-			DefaultNetworkInterfaceName: info.DefaultNetworkInterfaceName,
-			ByoHostName:                 info.ByoHostName,
-		},
-	}
+	// Pass the whole HostInfo: it also carries the node IPs picked at
+	// registration, which templates read through its NodeIPv4/NodeIPv6 methods.
+	return &cloudinit.TemplateParser{Template: info}
 }
 
 // newManager builds the agent's controller manager. Its cache is scoped to

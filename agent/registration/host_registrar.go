@@ -41,6 +41,9 @@ type HostInfo struct {
 	// ByoHostName is the name of the host's ByoHost. Cloud-init bootstrap data
 	// reads it as .ByoHostName.
 	ByoHostName string
+	// nodeIPs are picked at registration from the reported network status,
+	// and nil before that. Bootstrap data reads them as .NodeIPv4 and .NodeIPv6.
+	nodeIPs *nodeIPs
 }
 
 // HostRegistrar used to register a host.
@@ -100,6 +103,8 @@ func (hr *HostRegistrar) UpdateHost(ctx context.Context, byoHost *infrastructure
 	}
 
 	byoHost.Status.Network = hr.GetNetworkStatus()
+	hr.ByoHostInfo.nodeIPs = selectNodeIPs(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName)
+	klog.Infof("Node IPs: IPv4 %s, IPv6 %s", hr.ByoHostInfo.nodeIPs.v4, hr.ByoHostInfo.nodeIPs.v6)
 
 	klog.Info("Attach Host Platform details")
 	if byoHost.Status.HostDetails, err = hr.getHostInfo(); err != nil {
@@ -174,12 +179,12 @@ func (hr *HostRegistrar) getNetworkStatus(
 
 	Network := make([]infrastructurev1beta1.NetworkStatus, 0)
 
-	var defaultIPs []net.IP
+	var ipv4Default, ipv6Default net.IP
 	if ip, err := discoverIPv4(); err == nil {
-		defaultIPs = append(defaultIPs, ip)
+		ipv4Default = ip
 	}
 	if ip, err := discoverIPv6(); err == nil {
-		defaultIPs = append(defaultIPs, ip)
+		ipv6Default = ip
 	}
 
 	ifaces, err := interfaces()
@@ -187,6 +192,11 @@ func (hr *HostRegistrar) getNetworkStatus(
 		return Network
 	}
 
+	// Both default-route interfaces are marked IsDefault, but
+	// DefaultNetworkInterfaceName stays the IPv4 one: reset removes the
+	// control-plane VIP from it, and templates use it as kube-vip's interface.
+	// The IPv6 one is used only on a host with no IPv4 default route.
+	var ipv4DefaultName, ipv6DefaultName string
 	for _, iface := range ifaces {
 		netStatus := infrastructurev1beta1.NetworkStatus{}
 
@@ -204,16 +214,25 @@ func (hr *HostRegistrar) getNetworkStatus(
 			case *net.IPAddr:
 				ip = v.IP
 			}
-			for _, defaultIP := range defaultIPs {
-				if ip.Equal(defaultIP) {
-					netStatus.IsDefault = true
-					hr.ByoHostInfo.DefaultNetworkInterfaceName = netStatus.NetworkInterfaceName
-					break
-				}
+			switch {
+			case ip == nil:
+			case ip.Equal(ipv4Default):
+				netStatus.IsDefault = true
+				ipv4DefaultName = iface.Name
+			case ip.Equal(ipv6Default):
+				netStatus.IsDefault = true
+				ipv6DefaultName = iface.Name
 			}
 			netStatus.IPAddrs = append(netStatus.IPAddrs, addr.String())
 		}
 		Network = append(Network, netStatus)
+	}
+
+	switch {
+	case ipv4DefaultName != "":
+		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv4DefaultName
+	case ipv6DefaultName != "":
+		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv6DefaultName
 	}
 	return Network
 }
