@@ -23,6 +23,12 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/hostname"
 )
 
+var (
+	// errStatusWriteDenied is the error for a requester that may not write the
+	// status of a BootstrapKubeconfig.
+	errStatusWriteDenied = errors.New("status write denied")
+)
+
 // log is for logging in this package.
 var bootstrapkubeconfiglog = logf.Log.WithName("bootstrapkubeconfig-resource")
 
@@ -31,10 +37,6 @@ const APIServerURLScheme = "https"
 
 // DefaultTokenExpiry is how long a bootstrap token is valid after it is issued.
 const DefaultTokenExpiry = 30 * time.Minute
-
-// errStatusWriteDenied is the error for a requester that may not write the
-// status of a BootstrapKubeconfig.
-var errStatusWriteDenied = errors.New("status write denied")
 
 // SetupWebhookWithManager registers the webhooks.
 func (r *BootstrapKubeconfig) SetupWebhookWithManager(mgr ctrl.Manager) error {
