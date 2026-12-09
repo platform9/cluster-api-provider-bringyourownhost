@@ -15,29 +15,26 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// Source names a copy of the shipped RBAC objects.
-type Source string
-
 const (
 	// SourceKustomize is the RBAC listed by config/rbac/kustomization.yaml.
 	SourceKustomize Source = "kustomize"
 	// SourceHelm is the RBAC documents of charts/templates/workload.yaml.
 	SourceHelm Source = "helm"
+
+	// ManagerNamespace is the namespace of the namespaced RBAC objects. It also
+	// fills .Release.Namespace when the chart is rendered.
+	ManagerNamespace = "byoh-system"
 )
 
-// Sources lists every copy of the RBAC the harness can load. Run each row
-// against all of them: a row that passes on one and fails on another shows
-// drift between the copies.
-var Sources = []Source{
-	SourceKustomize,
-	SourceHelm,
-}
-
-// ManagerNamespace is the namespace of the namespaced RBAC objects. It also
-// fills .Release.Namespace when the chart is rendered.
-const ManagerNamespace = "byoh-system"
-
 var (
+	// Sources lists every copy of the RBAC the harness can load. Run each row
+	// against all of them: a row that passes on one and fails on another shows
+	// drift between the copies.
+	Sources = []Source{
+		SourceKustomize,
+		SourceHelm,
+	}
+
 	rbacKinds = map[string]bool{
 		"Role":               true,
 		"ClusterRole":        true,
@@ -47,6 +44,9 @@ var (
 	docSeparator = regexp.MustCompile(`(?m)^---[ \t]*$`)
 	kindLine     = regexp.MustCompile(`(?m)^kind:[ \t]*(\S+)`)
 )
+
+// Source names a copy of the shipped RBAC objects.
+type Source string
 
 // repoRoot returns the repository root, found from the location of this file.
 func repoRoot() string {

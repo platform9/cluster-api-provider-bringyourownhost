@@ -22,14 +22,35 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// TenantA and TenantB are the tenant namespaces every harness creates.
 const (
+	// TenantA and TenantB are the tenant namespaces every harness creates.
 	TenantA = "tenant-a"
 	TenantB = "tenant-b"
+
+	// authenticatedGroup is the group of every authenticated identity.
+	authenticatedGroup = "system:authenticated"
 )
 
-// authenticatedGroup is the group of every authenticated identity.
-const authenticatedGroup = "system:authenticated"
+var (
+	// BootstrapSubject is the identity of a bootstrap token for the token abcdef.
+	BootstrapSubject = Subject{
+		User: "system:bootstrap:abcdef",
+		Groups: []string{
+			"system:bootstrappers",
+			"system:bootstrappers:byoh",
+			authenticatedGroup,
+		},
+	}
+
+	// HostSubject is the identity of the certificate of host h1-abc12 in tenant-a.
+	HostSubject = Subject{
+		User: "byoh:host:tenant-a:h1-abc12",
+		Groups: []string{
+			"byoh:hosts",
+			authenticatedGroup,
+		},
+	}
+)
 
 // Subject is the identity a SubjectAccessReview is asked about. The API server
 // adds no groups of its own to a review, so list system:authenticated when the
@@ -37,25 +58,6 @@ const authenticatedGroup = "system:authenticated"
 type Subject struct {
 	User   string
 	Groups []string
-}
-
-// BootstrapSubject is the identity of a bootstrap token for the token abcdef.
-var BootstrapSubject = Subject{
-	User: "system:bootstrap:abcdef",
-	Groups: []string{
-		"system:bootstrappers",
-		"system:bootstrappers:byoh",
-		authenticatedGroup,
-	},
-}
-
-// HostSubject is the identity of the certificate of host h1-abc12 in tenant-a.
-var HostSubject = Subject{
-	User: "byoh:host:tenant-a:h1-abc12",
-	Groups: []string{
-		"byoh:hosts",
-		authenticatedGroup,
-	},
 }
 
 // Harness is a running API server that holds the RBAC of one source.

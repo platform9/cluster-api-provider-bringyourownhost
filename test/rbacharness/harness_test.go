@@ -18,8 +18,16 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-// harnesses holds one running API server per RBAC source.
-var harnesses = map[Source]*Harness{}
+const (
+	byohGroup = "infrastructure.cluster.x-k8s.io"
+	csrGroup  = "certificates.k8s.io"
+	ownHost   = "h1-abc12"
+)
+
+var (
+	// harnesses holds one running API server per RBAC source.
+	harnesses = map[Source]*Harness{}
+)
 
 func TestMain(m *testing.M) {
 	os.Exit(run(m))
@@ -45,12 +53,6 @@ func run(m *testing.M) int {
 	}
 	return m.Run()
 }
-
-const (
-	byohGroup = "infrastructure.cluster.x-k8s.io"
-	csrGroup  = "certificates.k8s.io"
-	ownHost   = "h1-abc12"
-)
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
 // later change that tightens the RBAC must keep every row allowed.
