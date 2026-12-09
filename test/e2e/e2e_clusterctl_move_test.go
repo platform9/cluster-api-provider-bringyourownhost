@@ -53,6 +53,9 @@ var _ = Describe("When a cluster is moved to another management cluster with clu
 
 		// preMoveNodeUIDs is the UID of every workload Node, keyed by Node name, before the move.
 		preMoveNodeUIDs map[string]k8stypes.UID
+
+		// clusterDeleted is set once the Cluster is gone, so AfterAll does not collect logs from it.
+		clusterDeleted bool
 	)
 
 	BeforeAll(func() {
@@ -253,6 +256,134 @@ var _ = Describe("When a cluster is moved to another management cluster with clu
 		Expect(leftBehind).To(BeEmpty())
 	})
 
+	It("Should keep the free host free and connected on the second management cluster", func() {
+		var freeHost byohctlHost
+		for _, host := range hosts {
+			byoHost, err := findByoHost(ctx, target.proxy.GetClient(), namespace.Name, host.name)
+			Expect(err).NotTo(HaveOccurred())
+			if preMove[byoHost.Name].machineRef == nil {
+				freeHost = host
+			}
+		}
+		Expect(freeHost.name).NotTo(BeEmpty(), "one host should have had no machineRef before the move")
+
+		AssertByoHostConditionsTrue(ctx, target.proxy, namespace.Name, freeHost.name, specName, infrastructurev1beta1.AgentConnected)
+
+		byoHost, err := findByoHost(ctx, target.proxy.GetClient(), namespace.Name, freeHost.name)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(byoHost.Status.MachineRef).To(BeNil(), "a free host must not gain a machineRef in the move")
+		Expect(byoHost.Labels).NotTo(HaveKey(infrastructurev1beta1.AttachedByoMachineLabel))
+		Expect(byoHost.Annotations).NotTo(HaveKey(infrastructurev1beta1.K8sInstalledForAnnotation))
+		Expect(byoHost.Annotations).NotTo(HaveKey(infrastructurev1beta1.K8sBootstrappedForAnnotation))
+		// The uninstall secret is not created for a host without a machineRef.
+		Expect(byoHost.Spec.UninstallationSecret).To(BeNil())
+	})
+
+	It("Should bind the free host when the workers scale up on the second management cluster", func() {
+		targetClient := target.proxy.GetClient()
+		cluster := &clusterv1.Cluster{}
+		err := targetClient.Get(ctx, k8stypes.NamespacedName{Namespace: namespace.Name, Name: clusterName}, cluster)
+		Expect(err).NotTo(HaveOccurred())
+
+		machineDeployments := framework.GetMachineDeploymentsByCluster(ctx, framework.GetMachineDeploymentsByClusterInput{
+			Lister:      targetClient,
+			ClusterName: clusterName,
+			Namespace:   namespace.Name,
+		})
+		Expect(machineDeployments).To(HaveLen(1))
+
+		// The install runs on the free host, so the install-time interval applies.
+		framework.ScaleAndWaitMachineDeployment(ctx, framework.ScaleAndWaitMachineDeploymentInput{
+			ClusterProxy:              target.proxy,
+			Cluster:                   cluster,
+			MachineDeployment:         machineDeployments[0],
+			Replicas:                  2,
+			WaitForMachineDeployments: e2eConfig.GetIntervals(specName, "wait-worker-nodes"),
+		})
+
+		By("Checking the free host runs the new machine")
+		for _, host := range hosts {
+			byoHost, findErr := findByoHost(ctx, targetClient, namespace.Name, host.name)
+			Expect(findErr).NotTo(HaveOccurred())
+			if preMove[byoHost.Name].machineRef != nil {
+				continue
+			}
+
+			AssertByoHostConditionsTrue(ctx, target.proxy, namespace.Name, host.name, specName,
+				infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+				infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+			)
+
+			state, stateErr := listByoHostStates(ctx, targetClient, namespace.Name)
+			Expect(stateErr).NotTo(HaveOccurred())
+			bound := state[byoHost.Name]
+			Expect(bound.machineRef).NotTo(BeNil(), "the free host should be bound to the new ByoMachine")
+			Expect(bound.boundMachine).NotTo(BeEmpty())
+			Expect(bound.installedFor).To(Equal(bound.boundMachine))
+			Expect(bound.bootstrappedFor).To(Equal(bound.boundMachine))
+
+			byoMachine := &infrastructurev1beta1.ByoMachine{}
+			getErr := targetClient.Get(ctx, k8stypes.NamespacedName{Namespace: bound.machineRef.Namespace, Name: bound.machineRef.Name}, byoMachine)
+			Expect(getErr).NotTo(HaveOccurred())
+			Expect(bound.machineRef.UID).To(Equal(byoMachine.UID))
+
+			// The uninstall secret is not moved, so it must be created again on the second management
+			// cluster once the host is bound.
+			updated, findErr := findByoHost(ctx, targetClient, namespace.Name, host.name)
+			Expect(findErr).NotTo(HaveOccurred())
+			Expect(updated.Spec.UninstallationSecret).NotTo(BeNil())
+		}
+
+		By("Checking the new node joined and the existing nodes were kept")
+		uids, err := workloadNodeUIDs(ctx, target.proxy, namespace.Name, clusterName)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(uids).To(HaveLen(3))
+		for name, uid := range preMoveNodeUIDs {
+			Expect(uids).To(HaveKeyWithValue(name, uid), "node %s was recreated", name)
+		}
+	})
+
+	It("Should release every host when the cluster is deleted on the second management cluster", func() {
+		targetClient := target.proxy.GetClient()
+
+		// DeleteClusterAndWait rejects a Cluster pointer in its input check, so delete through the
+		// namespace like the suite cleanup does. The namespace holds only this cluster.
+		framework.DeleteAllClustersAndWait(ctx, framework.DeleteAllClustersAndWaitInput{
+			ClusterProxy:         target.proxy,
+			ClusterctlConfigPath: clusterctlConfigPath,
+			Namespace:            namespace.Name,
+		}, e2eConfig.GetIntervals(specName, "wait-delete-cluster")...)
+		clusterDeleted = true
+
+		By("Checking every host is released and its annotations are removed")
+		Eventually(func(g Gomega) {
+			after, listErr := listByoHostStates(ctx, targetClient, namespace.Name)
+			g.Expect(listErr).NotTo(HaveOccurred())
+			g.Expect(after).To(HaveLen(moveHostCount), "released hosts must stay as ByoHosts")
+			for name, state := range after {
+				g.Expect(state.machineRef).To(BeNil(), "ByoHost %s still has a machineRef", name)
+				g.Expect(state.boundMachine).To(BeEmpty(), "ByoHost %s still has the byomachine-name label", name)
+				g.Expect(state.installedFor).To(BeEmpty(), "ByoHost %s still has the install annotation", name)
+				g.Expect(state.bootstrappedFor).To(BeEmpty(), "ByoHost %s still has the bootstrap annotation", name)
+			}
+		}, e2eConfig.GetIntervals(specName, "wait-delete-cluster")...).Should(Succeed())
+
+		By("Checking the agents reset the nodes and reconnected as free hosts")
+		// kubeadm reset only runs when the installation condition is restored from the
+		// annotations after the move, so a reset event on every host shows the restore worked.
+		Eventually(func(g Gomega) {
+			counts, countErr := countByoHostEvents(ctx, targetClient, namespace.Name)
+			g.Expect(countErr).NotTo(HaveOccurred())
+			for _, host := range hosts {
+				byoHost, findErr := findByoHost(ctx, targetClient, namespace.Name, host.name)
+				g.Expect(findErr).NotTo(HaveOccurred())
+				g.Expect(counts[byoHost.Name][eventReasonNodeReset]).To(BeNumerically(">", 0), "ByoHost %s did not run kubeadm reset", byoHost.Name)
+				g.Expect(deprecatedconditions.IsTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)).To(BeFalse(), "ByoHost %s still reports installed components", byoHost.Name)
+				g.Expect(deprecatedconditions.IsTrue(byoHost, infrastructurev1beta1.AgentConnected)).To(BeTrue(), "ByoHost %s is not connected", byoHost.Name)
+			}
+		}, e2eConfig.GetIntervals(specName, "wait-controllers")...).Should(Succeed())
+	})
+
 	JustAfterEach(func() {
 		if CurrentSpecReport().Failed() && dockerClient != nil {
 			var logFiles []string
@@ -269,7 +400,12 @@ var _ = Describe("When a cluster is moved to another management cluster with clu
 		if namespace != nil && clusterResources != nil {
 			// activeProxy is the management cluster that holds the cluster now, which is the second
 			// one once the move has happened.
-			dumpSpecResourcesAndCleanup(ctx, specName, activeProxy, artifactFolder, namespace, cancelWatches, clusterResources.Cluster, e2eConfig.GetIntervals, skipCleanup)
+			// Log collection needs the workload cluster, which is gone after the delete scenario.
+			dumpCluster := clusterResources.Cluster
+			if clusterDeleted {
+				dumpCluster = nil
+			}
+			dumpSpecResourcesAndCleanup(ctx, specName, activeProxy, artifactFolder, namespace, cancelWatches, dumpCluster, e2eConfig.GetIntervals, skipCleanup)
 
 			// The move leaves the spec namespace behind on the first management cluster.
 			if activeProxy != bootstrapClusterProxy && !skipCleanup {
