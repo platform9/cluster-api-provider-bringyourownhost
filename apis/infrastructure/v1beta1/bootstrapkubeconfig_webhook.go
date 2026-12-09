@@ -33,6 +33,18 @@ var (
 	errStatusWriteDenied = errors.New("status write denied")
 )
 
+const (
+	// ReissueVerb is the verb a requester needs on bootstrapkubeconfigs to set
+	// spec.reissueIdentity.
+	ReissueVerb = "reissue"
+)
+
+var (
+	// ErrReissueDenied is the error for a requester that does not hold the reissue
+	// verb.
+	ErrReissueDenied = errors.New("reissue denied")
+)
+
 // log is for logging in this package.
 var bootstrapkubeconfiglog = logf.Log.WithName("bootstrapkubeconfig-resource")
 
@@ -41,14 +53,6 @@ const APIServerURLScheme = "https"
 
 // DefaultTokenExpiry is how long a bootstrap token is valid after it is issued.
 const DefaultTokenExpiry = 30 * time.Minute
-
-// ReissueVerb is the verb a requester needs on bootstrapkubeconfigs to set
-// spec.reissueIdentity.
-const ReissueVerb = "reissue"
-
-// ErrReissueDenied is the error for a requester that does not hold the reissue
-// verb.
-var ErrReissueDenied = errors.New("reissue denied")
 
 // SetupWebhookWithManager registers the webhooks. The validator uses reviews to
 // check whether a requester may reissue.
