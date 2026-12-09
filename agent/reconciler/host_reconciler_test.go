@@ -5,6 +5,7 @@ package reconciler_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/cloudinit/cloudinitfakes"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/reconciler"
+	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/registration"
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 	eventutils "github.com/platform9/cluster-api-provider-bringyourownhost/test/utils/events"
 )
@@ -155,13 +157,12 @@ func TestHostReconciler_InstallAnnotations(t *testing.T) {
 	}
 }
 
-// A template error is shown on the ByoHost, in the BootstrapK8sNodeFailed
-// event and the condition, so an operator sees why the bootstrap failed (for
-// example, no IPv6 node address). Other bootstrap errors are not: they can
-// carry the bootstrap data, join token included.
+// A node-IP error is shown on the ByoHost, in the BootstrapK8sNodeFailed event
+// and the condition, so an operator sees why the bootstrap failed (for example,
+// no IPv6 node address). Other bootstrap errors are not, template errors
+// included: they can quote the bootstrap data, such as a credential in a file.
 func TestHostReconciler_BootstrapFailureReason(t *testing.T) {
-	const templateReason = `error parse template content for fake/path: ` +
-		`executing "byoh" at <.NodeIPv6>: error calling NodeIPv6: no IPv6 node address`
+	nodeIPErr := &registration.NodeIPError{Err: errors.New("no IPv6 node address")}
 
 	testCases := []struct {
 		name       string
@@ -169,11 +170,18 @@ func TestHostReconciler_BootstrapFailureReason(t *testing.T) {
 		wantReason string
 	}{
 		{
+			name: "bootstrap-node-ip-error",
+			setup: func(_ *cloudinitfakes.FakeICmdRunner, parser *cloudinitfakes.FakeITemplateParser) {
+				parser.ParseTemplateReturns("", fmt.Errorf(`executing "byoh" at <.NodeIPv6>: error calling NodeIPv6: %w`, nodeIPErr))
+			},
+			wantReason: "fake/path: " + nodeIPErr.Error(),
+		},
+		{
 			name: "bootstrap-template-error",
 			setup: func(_ *cloudinitfakes.FakeICmdRunner, parser *cloudinitfakes.FakeITemplateParser) {
-				parser.ParseTemplateReturns("", errors.New(`executing "byoh" at <.NodeIPv6>: error calling NodeIPv6: no IPv6 node address`))
+				parser.ParseTemplateReturns("", errors.New(`function "ghp_R4nd0mT0kenValue1234567890abcd" not defined`))
 			},
-			wantReason: templateReason,
+			wantReason: "",
 		},
 		{
 			name: "bootstrap-command-error",

@@ -42,9 +42,9 @@ type Files struct {
 
 // TemplateError is a failure to render a bootstrap file from the host's
 // details, for example a dual-stack template on a host without an IPv6 node
-// address. Its text names the file and the failing template action, never the
-// file's content, so it is safe to show outside the host. Other Execute errors
-// can carry the bootstrap data itself, kubeadm join token included.
+// address. Path is safe to show outside the host. The error text is not: a
+// template error can quote parts of the file, such as a credential that follows
+// a stray "{{".
 type TemplateError struct {
 	Path string
 	Err  error

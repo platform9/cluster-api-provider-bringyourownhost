@@ -38,6 +38,9 @@ var (
 // HostInfo contains information about the host.
 type HostInfo struct {
 	DefaultNetworkInterfaceName string
+	// ipv6DefaultInterface is the interface holding the IPv6 default route,
+	// found with DefaultNetworkInterfaceName. Empty if the host has none.
+	ipv6DefaultInterface string
 	// ByoHostName is the name of the host's ByoHost. Cloud-init bootstrap data
 	// reads it as .ByoHostName.
 	ByoHostName string
@@ -103,7 +106,8 @@ func (hr *HostRegistrar) UpdateHost(ctx context.Context, byoHost *infrastructure
 	}
 
 	byoHost.Status.Network = hr.GetNetworkStatus()
-	hr.ByoHostInfo.nodeIPs = selectNodeIPs(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName)
+	hr.ByoHostInfo.nodeIPs = selectNodeIPs(byoHost.Status.Network,
+		hr.ByoHostInfo.DefaultNetworkInterfaceName, hr.ByoHostInfo.ipv6DefaultInterface)
 	klog.Infof("Node IPs: IPv4 %s, IPv6 %s", hr.ByoHostInfo.nodeIPs.v4, hr.ByoHostInfo.nodeIPs.v6)
 
 	klog.Info("Attach Host Platform details")
@@ -195,7 +199,8 @@ func (hr *HostRegistrar) getNetworkStatus(
 	// Both default-route interfaces are marked IsDefault, but
 	// DefaultNetworkInterfaceName stays the IPv4 one: reset removes the
 	// control-plane VIP from it, and templates use it as kube-vip's interface.
-	// The IPv6 one is used only on a host with no IPv4 default route.
+	// The IPv6 one is used only on a host with no IPv4 default route. It is
+	// also kept as ipv6DefaultInterface, the only interface .NodeIPv6 reads.
 	var ipv4DefaultName, ipv6DefaultName string
 	for _, iface := range ifaces {
 		netStatus := infrastructurev1beta1.NetworkStatus{}
@@ -228,12 +233,17 @@ func (hr *HostRegistrar) getNetworkStatus(
 		Network = append(Network, netStatus)
 	}
 
+	// DefaultNetworkInterfaceName is used to remove VIP from that interface during the host cleanup.
+	// It is set to ipv4 default route interface if exists, otherwise, both DefaultNetworkInterfaceName and
+	// ipv6DefaultInterface is set to the ipv6 default route interface.
+	// DefaultNetworkInterfaceName here may drift with where the VIP is actually bounded ( KAAP-2780 )
 	switch {
 	case ipv4DefaultName != "":
 		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv4DefaultName
 	case ipv6DefaultName != "":
 		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv6DefaultName
 	}
+	hr.ByoHostInfo.ipv6DefaultInterface = ipv6DefaultName
 	return Network
 }
 

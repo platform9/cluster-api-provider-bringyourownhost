@@ -198,13 +198,15 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		err = r.bootstrapK8sNode(ctx, bootstrapScript, byoHost)
 		if err != nil {
 			logger.Error(err, "error in bootstrapping k8s node")
-			// Only a template error is shown on the ByoHost, so an operator sees
-			// why it failed (e.g. no IPv6 node address). Other bootstrap errors can
-			// carry the bootstrap data, join token included, and stay in the log.
+			// Only a node-IP error is shown on the ByoHost, with the file that
+			// asked for it, so an operator sees why the host can't join (e.g. no
+			// IPv6 node address). The agent writes that text itself. Any other
+			// error, template errors included, stays in the log.
 			message, reason := "k8s Node Bootstrap failed", ""
 			var templateErr *cloudinit.TemplateError
-			if errors.As(err, &templateErr) {
-				reason = templateErr.Error()
+			var nodeIPErr *registration.NodeIPError
+			if errors.As(err, &templateErr) && errors.As(err, &nodeIPErr) {
+				reason = templateErr.Path + ": " + nodeIPErr.Error()
 				message += ": " + reason
 			}
 			r.Recorder.Event(byoHost, corev1.EventTypeWarning, "BootstrapK8sNodeFailed", message)

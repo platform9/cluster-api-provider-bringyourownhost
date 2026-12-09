@@ -21,9 +21,8 @@ func (hostWithoutIPv6) NodeIPv6() (string, error) {
 	return "", errors.New("no IPv6 node address")
 }
 
-// A file that fails to render stops the bootstrap with a TemplateError, which
-// names the file and the reason but not the file's content, so the reconciler
-// can show it on the ByoHost.
+// A file that fails to render stops the bootstrap with a TemplateError that
+// names the file, and nothing is written or run after it.
 func TestScriptExecutor_Execute_TemplateError(t *testing.T) {
 	t.Parallel()
 

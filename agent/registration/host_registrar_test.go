@@ -151,7 +151,8 @@ func TestHostRegistrar_Register(t *testing.T) {
 
 // A host with its IPv4 and IPv6 default routes on different NICs gets both NICs
 // marked default, but DefaultNetworkInterfaceName stays the IPv4 NIC whatever
-// the interface order: reset removes the control-plane VIP from that NIC.
+// the interface order: reset removes the control-plane VIP from that NIC. The
+// IPv6 default-route NIC is kept separately, for .NodeIPv6.
 func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 	t.Parallel()
 
@@ -164,6 +165,7 @@ func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 		ipv4        func() (net.IP, error)
 		ipv6        func() (net.IP, error)
 		wantName    string
+		wantIPv6    string
 		wantDefault []string
 	}{
 		{
@@ -172,6 +174,7 @@ func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 			ipv4:        fixedDefaultRoute("10.10.7.200"),
 			ipv6:        fixedDefaultRoute("2001:db8::2159"),
 			wantName:    "ens3",
+			wantIPv6:    "ens4",
 			wantDefault: []string{"ens3", "ens4"},
 		},
 		{
@@ -180,6 +183,7 @@ func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 			ipv4:        fixedDefaultRoute("10.10.7.200"),
 			ipv6:        fixedDefaultRoute("2001:db8::2159"),
 			wantName:    "ens3",
+			wantIPv6:    "ens4",
 			wantDefault: []string{"ens3", "ens4"},
 		},
 		{
@@ -188,6 +192,7 @@ func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 			ipv4:        noDefaultRoute,
 			ipv6:        fixedDefaultRoute("2001:db8::2159"),
 			wantName:    "ens4",
+			wantIPv6:    "ens4",
 			wantDefault: []string{"ens4"},
 		},
 		{
@@ -214,6 +219,7 @@ func TestGetNetworkStatus_DefaultInterfaceName(t *testing.T) {
 			}
 			assert.ElementsMatch(t, tc.wantDefault, gotDefault)
 			assert.Equal(t, tc.wantName, hr.ByoHostInfo.DefaultNetworkInterfaceName)
+			assert.Equal(t, tc.wantIPv6, hr.ByoHostInfo.ipv6DefaultInterface)
 		})
 	}
 }

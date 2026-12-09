@@ -16,6 +16,18 @@ import (
 // registration, which is where the node IPs are picked.
 var errNodeIPsNotSet = errors.New("node IPs are not set: the host has not registered")
 
+// NodeIPError is why the host has no address for .NodeIPv4 or .NodeIPv6. The
+// agent builds its text from the host's own addresses, never from bootstrap
+// data, so unlike the rest of a template error it is safe to show on the
+// ByoHost.
+type NodeIPError struct {
+	Err error
+}
+
+func (e *NodeIPError) Error() string { return e.Err.Error() }
+
+func (e *NodeIPError) Unwrap() error { return e.Err }
+
 // nodeIPs are the host's addresses for kubelet's --node-ip, picked at
 // registration.
 type nodeIPs struct {
@@ -30,9 +42,12 @@ type nodeIP struct {
 
 func (n nodeIP) get() (string, error) {
 	if n.ip == "" && n.err == nil {
-		return "", errNodeIPsNotSet
+		return "", &NodeIPError{Err: errNodeIPsNotSet}
 	}
-	return n.ip, n.err
+	if n.err != nil {
+		return "", &NodeIPError{Err: n.err}
+	}
+	return n.ip, nil
 }
 
 func (n nodeIP) String() string {
@@ -48,7 +63,7 @@ func (n nodeIP) String() string {
 // with the reason.
 func (h HostInfo) NodeIPv4() (string, error) {
 	if h.nodeIPs == nil {
-		return "", errNodeIPsNotSet
+		return "", &NodeIPError{Err: errNodeIPsNotSet}
 	}
 	return h.nodeIPs.v4.get()
 }
@@ -58,7 +73,7 @@ func (h HostInfo) NodeIPv4() (string, error) {
 // candidate, rendering fails with the reason.
 func (h HostInfo) NodeIPv6() (string, error) {
 	if h.nodeIPs == nil {
-		return "", errNodeIPsNotSet
+		return "", &NodeIPError{Err: errNodeIPsNotSet}
 	}
 	return h.nodeIPs.v6.get()
 }
@@ -70,13 +85,19 @@ func (h HostInfo) NodeIPv6() (string, error) {
 //   - IPv4: the first global unicast IPv4 address on defaultInterface, the IPv4
 //     default-route interface. This is the address the IPv4 default-route
 //     lookup returns.
-//   - IPv6: the one global unicast IPv6 address, ULA included, on the
-//     interfaces marked IsDefault. Other interfaces are never looked at: they
-//     can hold addresses that aren't the host's, such as the pod-range address
-//     Cilium's cilium_host keeps after a reset. No address, or more than one,
-//     is an error. The agent does not guess.
-func selectNodeIPs(network []infrastructurev1beta1.NetworkStatus, defaultInterface string) *nodeIPs {
-	return &nodeIPs{v4: selectIPv4(network, defaultInterface), v6: selectIPv6(network)}
+//   - IPv6: the one global unicast IPv6 address, ULA included, on
+//     ipv6DefaultInterface, the IPv6 default-route interface. On a host with
+//     no IPv6 default route, defaultInterface is read instead, which is then
+//     the IPv4 default-route interface. Other interfaces are never looked at:
+//     they can hold addresses that aren't the host's node IP, such as a
+//     SLAAC address on the IPv4 NIC of a two-NIC host, or the pod-range
+//     address Cilium's cilium_host keeps after a reset. No address, or more
+//     than one, is an error.
+func selectNodeIPs(network []infrastructurev1beta1.NetworkStatus, defaultInterface, ipv6DefaultInterface string) *nodeIPs {
+	return &nodeIPs{
+		v4: selectIPv4(network, defaultInterface),
+		v6: selectIPv6(network, defaultInterface, ipv6DefaultInterface),
+	}
 }
 
 func selectIPv4(network []infrastructurev1beta1.NetworkStatus, defaultInterface string) nodeIP {
@@ -96,33 +117,42 @@ func selectIPv4(network []infrastructurev1beta1.NetworkStatus, defaultInterface 
 	return nodeIP{err: fmt.Errorf("no IPv4 on default-route interface %s", defaultInterface)}
 }
 
-func selectIPv6(network []infrastructurev1beta1.NetworkStatus) nodeIP {
-	var ifaces, found []string
-	for _, iface := range network {
-		if !iface.IsDefault {
+func selectIPv6(network []infrastructurev1beta1.NetworkStatus, defaultInterface, ipv6DefaultInterface string) nodeIP {
+	iface, where := ipv6DefaultInterface, "IPv6 default-route interface "+ipv6DefaultInterface
+
+	// If no ipv6DefaultInterface, then fallback to the defaultInterface, which will only be the ipv4 default-route.
+	// This function may return error eventually if defaultInterface has no Ipv6 addr or more than one.
+	if iface == "" {
+		iface = defaultInterface
+		where = "IPv4 default-route interface " + defaultInterface + " (the host has no IPv6 default route)"
+	}
+
+	// both defaultInterface anf ipv6DefaultInterface are empty, getNetowrkStatus() couldn't get either.
+	if iface == "" {
+		return nodeIP{err: errors.New("no IPv6 node address: the host has no default route")}
+	}
+
+	var found []string
+	for _, status := range network {
+		if status.NetworkInterfaceName != iface {
 			continue
 		}
-		ifaces = append(ifaces, iface.NetworkInterfaceName)
-		for _, addr := range iface.IPAddrs {
+		for _, addr := range status.IPAddrs {
 			if ip := parseAddr(addr); ip != nil && ip.To4() == nil && ip.IsGlobalUnicast() {
 				found = append(found, ip.String())
 			}
 		}
 	}
 
-	switch {
-	case len(ifaces) == 0:
-		return nodeIP{err: errors.New("no IPv6 node address: the host has no default route")}
-	case len(found) == 0:
-		return nodeIP{err: fmt.Errorf(
-			"no IPv6 node address: no global IPv6 address on default-route interfaces %s; add one, then restart the agent",
-			strings.Join(ifaces, ", "))}
-	case len(found) > 1:
-		return nodeIP{err: fmt.Errorf(
-			"no IPv6 node address: %d global IPv6 addresses on default-route interfaces %s (%s); leave one, then restart the agent",
-			len(found), strings.Join(ifaces, ", "), strings.Join(found, ", "))}
+	switch len(found) {
+	case 0:
+		return nodeIP{err: fmt.Errorf("no global IPv6 address on %s; add one, then restart the agent", where)}
+	case 1:
+		return nodeIP{ip: found[0]}
+	default:
+		return nodeIP{err: fmt.Errorf("%d global IPv6 addresses (%s) on %s; leave one, then restart the agent",
+			len(found), strings.Join(found, ", "), where)}
 	}
-	return nodeIP{ip: found[0]}
 }
 
 // parseAddr parses an IPAddrs entry: "address/prefix" for an interface

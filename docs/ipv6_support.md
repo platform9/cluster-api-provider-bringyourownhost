@@ -54,7 +54,7 @@ before a host is picked, so the agent fills it in. Templates read two values:
 | Template value | What the agent picks |
 |---|---|
 | `{{ .NodeIPv4 }}` | The first IPv4 address on the IPv4 default-route interface |
-| `{{ .NodeIPv6 }}` | The one global IPv6 address, ULA included, on the interfaces marked `isDefault` in the ByoHost's `status.network` |
+| `{{ .NodeIPv6 }}` | The one global IPv6 address, ULA included, on the IPv6 default-route interface. On a host without an IPv6 default route, on the IPv4 default-route interface instead |
 
 For example, in a v1beta1 `KubeadmConfigTemplate`'s `spec.template.spec`:
 
@@ -66,23 +66,29 @@ joinConfiguration:
 ```
 
 The agent picks both addresses when it registers, from the same data it reports in
-`status.network`. So you can check a host before using it: it needs exactly one global IPv6 address
-across its `isDefault` interfaces. Addresses on other interfaces are never used. This includes
-`cilium_host`, which keeps a pod-range address after a reset.
+`status.network`. So you can check a host before using it: the interface in
+`ip -6 route show default` needs exactly one global IPv6 address. Addresses on other interfaces are
+never used. This includes an IPv6 address on the IPv4 NIC of a two-NIC host, and `cilium_host`,
+which keeps a pod-range address after a reset. `status.network` marks both default-route interfaces
+`isDefault` without saying which family, so it doesn't tell you which interface the agent reads.
 
 If the host has no such address, or more than one, the bootstrap fails instead of guessing. The
 `BootstrapK8sNodeFailed` event and the `K8sNodeBootstrapSucceeded` condition on the ByoHost say why,
-for example:
+with the file that asked for the address, for example:
 
 ```text
-error calling NodeIPv6: no IPv6 node address: 2 global IPv6 addresses on default-route interfaces ens3 (2001:db8::5, 2001:db8::abcd); leave one, then restart the agent
+/run/kubeadm/kubeadm-join-config.yaml: 2 global IPv6 addresses (2001:db8::5, 2001:db8::abcd) on IPv6 default-route interface ens3; leave one, then restart the agent
 ```
+
+Other template errors, such as a typo in a `{{ }}` action, are only in the agent log
+(`/var/log/pf9/byoh/byoh-agent.log`). Their text can quote the file, so the agent doesn't put it on
+the ByoHost.
 
 To fix the host:
 
-- Put its IPv6 address on the interface that has the IPv6 default route, or on the IPv4
-  default-route interface.
-- Leave one global IPv6 address on those interfaces. Turn off temporary addresses
+- Put its IPv6 address on the interface that has the IPv6 default route. A host without an IPv6
+  default route can have it on the IPv4 default-route interface instead.
+- Leave one global IPv6 address on that interface. Turn off temporary addresses
   (`net.ipv6.conf.<interface>.use_tempaddr=0`).
 - Restart the agent with `systemctl restart pf9-byohost-agent`. It picks the addresses again, and
   the bootstrap retries on its own.
