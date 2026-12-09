@@ -33,10 +33,16 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
-// statusTenant is the tenant namespace of the hosts in the status tests.
-const statusTenant = "tenant-a"
+const (
+	// statusTenant is the tenant namespace of the hosts in the status tests.
+	statusTenant = "tenant-a"
+)
 
 var (
+	// masterGroups puts a user in system:masters, so RBAC allows every request and
+	// only admission can deny one.
+	masterGroups = []string{"system:masters"}
+
 	statusHostOne = identity.HostIdentity{
 		TenantNamespace:    statusTenant,
 		NormalizedHostName: "h1",
@@ -208,10 +214,6 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 
 	return testEnv, testScheme
 }
-
-// masterGroups puts a user in system:masters, so RBAC allows every request and
-// only admission can deny one.
-var masterGroups = []string{"system:masters"}
 
 // newWebhookUserClientInGroups returns a client that authenticates as userName
 // in groups. RBAC decides what the groups may do.
