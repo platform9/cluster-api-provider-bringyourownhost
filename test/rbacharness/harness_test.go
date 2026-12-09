@@ -73,10 +73,21 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
+var (
+	// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
+	// source. The chart adds the byoh- prefix that kustomize adds on deploy.
+	reissuerRoleNames = map[Source]string{
+		SourceKustomize: "identity-reissuer",
+		SourceHelm:      "byoh-identity-reissuer",
+	}
+)
+
 const (
 	byohGroup = "infrastructure.cluster.x-k8s.io"
 	csrGroup  = "certificates.k8s.io"
 	ownHost   = "h1-abc12"
+
+	reissuePermittedUser = "tenant-a-user"
 )
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
@@ -455,15 +466,6 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		}
 	}
 }
-
-// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
-// source. The chart adds the byoh- prefix that kustomize adds on deploy.
-var reissuerRoleNames = map[Source]string{
-	SourceKustomize: "identity-reissuer",
-	SourceHelm:      "byoh-identity-reissuer",
-}
-
-const reissuePermittedUser = "tenant-a-user"
 
 // TestRBAC_ReissueGate asks the validating webhook to admit a
 // BootstrapKubeconfig that sets reissueIdentity. The API server runs the RBAC

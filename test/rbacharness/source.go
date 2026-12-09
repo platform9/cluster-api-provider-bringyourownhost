@@ -23,6 +23,9 @@ const (
 	SourceKustomize Source = "kustomize"
 	// SourceHelm is the RBAC documents of charts/templates/workload.yaml.
 	SourceHelm Source = "helm"
+
+	// clusterRoleKind is the kind of a ClusterRole document.
+	clusterRoleKind = "ClusterRole"
 )
 
 // Sources lists every copy of the RBAC the harness can load. Run each row
@@ -36,9 +39,6 @@ var Sources = []Source{
 // ManagerNamespace is the namespace of the namespaced RBAC objects. It also
 // fills .Release.Namespace when the chart is rendered.
 const ManagerNamespace = "byoh-system"
-
-// clusterRoleKind is the kind of a ClusterRole document.
-const clusterRoleKind = "ClusterRole"
 
 var (
 	rbacKinds = map[string]bool{
