@@ -26,6 +26,12 @@ const (
 	statusSubResource = "status"
 )
 
+const (
+	// bootstrapKubeconfigsResource is the resource name RBAC rules use for
+	// BootstrapKubeconfigs.
+	bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
+)
+
 func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
 	apiServerPath := field.NewPath("spec").Child("apiserver")
 	caDataPath := field.NewPath("spec").Child("caData")
@@ -421,7 +427,3 @@ func TestBootstrapKubeconfigWebhook_statusWrites(t *testing.T) {
 		require.NoError(t, err)
 	})
 }
-
-// bootstrapKubeconfigsResource is the resource name RBAC rules use for
-// BootstrapKubeconfigs.
-const bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
