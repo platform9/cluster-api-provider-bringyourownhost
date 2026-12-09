@@ -8,6 +8,7 @@ import (
 	"context"
 	b64 "encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -31,6 +32,11 @@ const APIServerURLScheme = "https"
 // DefaultTokenExpiry is how long a bootstrap token is valid after it is issued.
 const DefaultTokenExpiry = 30 * time.Minute
 
+// errStatusWriteDenied is the error for a requester that may not write the
+// status of a BootstrapKubeconfig.
+var errStatusWriteDenied = errors.New("status write denied")
+
+// SetupWebhookWithManager registers the webhooks.
 func (r *BootstrapKubeconfig) SetupWebhookWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewWebhookManagedBy(mgr).
 		For(r).
@@ -114,7 +120,7 @@ func (r *BootstrapKubeconfig) ValidateUpdate(ctx context.Context, oldObj, newObj
 	_, isManager := managerServiceAccounts()[req.UserInfo.Username]
 	isClusterAdmin := slices.Contains(req.UserInfo.Groups, clusterAdminGroup)
 	if req.SubResource == "status" && !isManager && !isClusterAdmin {
-		return nil, fmt.Errorf("user %q cannot write the status of BootstrapKubeconfig %q", req.UserInfo.Username, bootstrapKubeconfig.Name)
+		return nil, fmt.Errorf("user %q cannot write the status of BootstrapKubeconfig %q: %w", req.UserInfo.Username, bootstrapKubeconfig.Name, errStatusWriteDenied)
 	}
 
 	if err := bootstrapKubeconfig.validateAPIServer(); err != nil {
