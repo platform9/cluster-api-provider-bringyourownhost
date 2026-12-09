@@ -82,9 +82,11 @@ const (
 	bootstrapKubeconfigLookupRetryDelay = 5 * time.Second
 )
 
-// ErrTenantRevoked is the denial for a request of a tenant whose Namespace
-// has the revoke annotation.
-var ErrTenantRevoked = errors.New("tenant is revoked")
+var (
+	// ErrTenantRevoked is the denial for a request of a tenant whose Namespace
+	// has the revoke annotation.
+	ErrTenantRevoked = errors.New("tenant is revoked")
+)
 
 // bootstrapKubeconfigCountError reports that the number of
 // BootstrapKubeconfigs holding a token id is not one.
