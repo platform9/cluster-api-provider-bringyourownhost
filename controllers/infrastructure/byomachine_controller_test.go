@@ -195,6 +195,10 @@ const (
 	hcNamespace   = "default"
 	hcClusterName = "test-cluster"
 	hcMDName      = "md-0"
+
+	hostSecretsNamespace = "tenant-a"
+	secretKind           = "Secret"
+	byoMachineKind       = "ByoMachine"
 )
 
 // hostCleanupFixture builds the Cluster/owner/Machine graphs that
@@ -758,12 +762,6 @@ func TestByoMachineReconciler_multipleAttachedError(t *testing.T) {
 	assert.Contains(t, event, "h1, h2")
 	assert.Contains(t, event, infrav1.AttachedByoMachineLabel)
 }
-
-const (
-	hostSecretsNamespace = "tenant-a"
-	secretKind           = "Secret"
-	byoMachineKind       = "ByoMachine"
-)
 
 // hostSecretsMachineScope returns the scope of a ByoMachine named machineName
 // with the bootstrap Secret bootstrapSecret. With withInstaller it has an
