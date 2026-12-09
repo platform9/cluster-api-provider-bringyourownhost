@@ -26,6 +26,16 @@ const (
 
 	// BootstrapTokenExtraGroups is the byoh group that has access to create CertificateSigningRequest
 	BootstrapTokenExtraGroups = "system:bootstrappers:byoh"
+
+	// CSRNotApproved means no request was claimed or approved for the token.
+	CSRNotApproved CSRApprovalState = "NotApproved"
+
+	// CSRClaimed means the token is reserved for the request named by
+	// ApprovedCSRName, which is not approved yet.
+	CSRClaimed CSRApprovalState = "Claimed"
+
+	// CSRApproved means the request named by ApprovedCSRName was approved.
+	CSRApproved CSRApprovalState = "Approved"
 )
 
 // BootstrapKubeconfigSpec defines the desired state of BootstrapKubeconfig
@@ -61,18 +71,6 @@ type BootstrapKubeconfigSpec struct {
 // CSRApprovalState says how far a certificate request got for a
 // BootstrapKubeconfig's token.
 type CSRApprovalState string
-
-const (
-	// CSRNotApproved means no request was claimed or approved for the token.
-	CSRNotApproved CSRApprovalState = "NotApproved"
-
-	// CSRClaimed means the token is reserved for the request named by
-	// ApprovedCSRName, which is not approved yet.
-	CSRClaimed CSRApprovalState = "Claimed"
-
-	// CSRApproved means the request named by ApprovedCSRName was approved.
-	CSRApproved CSRApprovalState = "Approved"
-)
 
 // BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
 type BootstrapKubeconfigStatus struct {
