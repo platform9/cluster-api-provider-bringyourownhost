@@ -177,6 +177,9 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 		},
 	})
 
+	err = (&BootstrapKubeconfig{}).SetupWebhookWithManager(mgr)
+	require.NoError(t, err)
+
 	go func() {
 		startErr := mgr.Start(t.Context())
 		assert.NoError(t, startErr)
@@ -206,15 +209,18 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 	return testEnv, testScheme
 }
 
-// newWebhookUserClient returns a client that authenticates as userName. The
-// user is in system:masters, so RBAC allows every request and only admission
-// can deny one.
-func newWebhookUserClient(t *testing.T, testEnv *envtest.Environment, testScheme *runtime.Scheme, userName string) client.Client {
+// masterGroups puts a user in system:masters, so RBAC allows every request and
+// only admission can deny one.
+var masterGroups = []string{"system:masters"}
+
+// newWebhookUserClientInGroups returns a client that authenticates as userName
+// in groups. RBAC decides what the groups may do.
+func newWebhookUserClientInGroups(t *testing.T, testEnv *envtest.Environment, testScheme *runtime.Scheme, userName string, groups []string) client.Client {
 	t.Helper()
 
 	user, err := testEnv.AddUser(envtest.User{
 		Name:   userName,
-		Groups: []string{"system:masters"},
+		Groups: groups,
 	}, nil)
 	require.NoError(t, err)
 
@@ -230,8 +236,8 @@ func newWebhookUserClient(t *testing.T, testEnv *envtest.Environment, testScheme
 func TestByoHostWebhook_statusPatchWithHostCertificate(t *testing.T) {
 	testEnv, testScheme := startByoHostWebhookEnv(t)
 
-	hostOneClient := newWebhookUserClient(t, testEnv, testScheme, statusHostOne.String())
-	hostTwoClient := newWebhookUserClient(t, testEnv, testScheme, statusHostTwo.String())
+	hostOneClient := newWebhookUserClientInGroups(t, testEnv, testScheme, statusHostOne.String(), masterGroups)
+	hostTwoClient := newWebhookUserClientInGroups(t, testEnv, testScheme, statusHostTwo.String(), masterGroups)
 
 	// Each host creates its own ByoHost, so the stamper records its identity.
 	for hostClient, hostIdentity := range map[client.Client]identity.HostIdentity{
@@ -645,9 +651,9 @@ func TestByoHostValidator_Handle_attachedMachineLabel(t *testing.T) {
 func TestByoHostWebhook_secretReferencesWithHostCertificate(t *testing.T) {
 	testEnv, testScheme := startByoHostWebhookEnv(t)
 
-	hostOneClient := newWebhookUserClient(t, testEnv, testScheme, statusHostOne.String())
-	hostTwoClient := newWebhookUserClient(t, testEnv, testScheme, statusHostTwo.String())
-	managerClient := newWebhookUserClient(t, testEnv, testScheme, kaapiManagerServiceAccount)
+	hostOneClient := newWebhookUserClientInGroups(t, testEnv, testScheme, statusHostOne.String(), masterGroups)
+	hostTwoClient := newWebhookUserClientInGroups(t, testEnv, testScheme, statusHostTwo.String(), masterGroups)
+	managerClient := newWebhookUserClientInGroups(t, testEnv, testScheme, kaapiManagerServiceAccount, masterGroups)
 
 	// Creating with a reference set is denied, so the host creates an empty
 	// ByoHost and the manager sets the references afterwards.
