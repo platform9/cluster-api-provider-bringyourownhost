@@ -37,11 +37,11 @@ type ByoHostValidator struct {
 const (
 	kaapiManagerServiceAccount      = "system:serviceaccount:kaapi:byoh-controller-manager"
 	byohSystemManagerServiceAccount = "system:serviceaccount:byoh-system:byoh-controller-manager"
-)
 
-// podNamespaceEnv names the environment variable that holds the namespace the
-// manager runs in.
-const podNamespaceEnv = "POD_NAMESPACE"
+	// podNamespaceEnv names the environment variable that holds the namespace the
+	// manager runs in.
+	podNamespaceEnv = "POD_NAMESPACE"
+)
 
 // managerServiceAccounts returns the usernames of the manager: the two fixed
 // deployments and, when the namespace is known, the ServiceAccount in the

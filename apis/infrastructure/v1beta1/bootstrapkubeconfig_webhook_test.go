@@ -17,6 +17,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
+const (
+	// statusSubResource is the subresource name of a status write in an
+	// admission request.
+	statusSubResource = "status"
+)
+
 func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
 	apiServerPath := field.NewPath("spec").Child("apiserver")
 	caDataPath := field.NewPath("spec").Child("caData")
@@ -161,10 +167,6 @@ func TestBootstrapKubeconfig_ValidateCreateHostName(t *testing.T) {
 		})
 	}
 }
-
-// statusSubResource is the subresource name of a status write in an admission
-// request.
-const statusSubResource = "status"
 
 func TestManagerServiceAccounts(t *testing.T) {
 	testCases := []struct {
