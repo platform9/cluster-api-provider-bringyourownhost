@@ -781,9 +781,17 @@ func TestByohCSR_BootstrapKubeconfig_ResumesInterruptedOnboarding(t *testing.T) 
 	dir := t.TempDir()
 	certificate := []byte("issued-certificate")
 	issued := &certv1.CertificateSigningRequest{
-		ObjectMeta: metav1.ObjectMeta{Name: oldCSRName, UID: existingCSRUID},
+		ObjectMeta: metav1.ObjectMeta{
+			Name: oldCSRName,
+			UID:  existingCSRUID,
+		},
 		Status: certv1.CertificateSigningRequestStatus{
-			Conditions:  []certv1.CertificateSigningRequestCondition{{Type: certv1.CertificateApproved, Status: corev1.ConditionTrue}},
+			Conditions: []certv1.CertificateSigningRequestCondition{
+				{
+					Type:   certv1.CertificateApproved,
+					Status: corev1.ConditionTrue,
+				},
+			},
 			Certificate: certificate,
 		},
 	}

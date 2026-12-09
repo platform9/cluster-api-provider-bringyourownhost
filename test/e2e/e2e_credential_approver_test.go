@@ -206,14 +206,38 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 			attributes authorizationv1.ResourceAttributes
 			allowed    bool
 		}{
-			{attributes: authorizationv1.ResourceAttributes{Verb: "create", Group: "certificates.k8s.io", Resource: "certificatesigningrequests"}, allowed: true},
-			{attributes: authorizationv1.ResourceAttributes{Verb: "update", Group: "certificates.k8s.io", Resource: "certificatesigningrequests", Subresource: "approval"}, allowed: false},
-			{attributes: authorizationv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: metav1.NamespaceSystem}, allowed: false},
+			{
+				attributes: authorizationv1.ResourceAttributes{
+					Verb:     "create",
+					Group:    "certificates.k8s.io",
+					Resource: "certificatesigningrequests",
+				},
+				allowed: true,
+			},
+			{
+				attributes: authorizationv1.ResourceAttributes{
+					Verb:        "update",
+					Group:       "certificates.k8s.io",
+					Resource:    "certificatesigningrequests",
+					Subresource: "approval",
+				},
+				allowed: false,
+			},
+			{
+				attributes: authorizationv1.ResourceAttributes{
+					Verb:      "get",
+					Resource:  "secrets",
+					Namespace: metav1.NamespaceSystem,
+				},
+				allowed: false,
+			},
 		}
 
 		for _, tc := range testCases {
 			review, reviewErr := credentialClient.AuthorizationV1().SelfSubjectAccessReviews().Create(ctx, &authorizationv1.SelfSubjectAccessReview{
-				Spec: authorizationv1.SelfSubjectAccessReviewSpec{ResourceAttributes: &tc.attributes},
+				Spec: authorizationv1.SelfSubjectAccessReviewSpec{
+					ResourceAttributes: &tc.attributes,
+				},
 			}, metav1.CreateOptions{})
 			Expect(reviewErr).NotTo(HaveOccurred())
 			Expect(review.Status.Allowed).To(Equal(tc.allowed), "verb %q on %s/%s subresource %q in namespace %q",

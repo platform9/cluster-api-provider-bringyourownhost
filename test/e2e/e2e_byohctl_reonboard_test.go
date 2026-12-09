@@ -371,7 +371,10 @@ func snapshotIssuedObjects(ctx context.Context, mgmtClient ctrlclient.Client, na
 			continue
 		}
 		tokenSecretName := bootstraputil.BootstrapTokenSecretName(bootstrapKubeconfig.Status.TokenID)
-		err := mgmtClient.Get(ctx, k8stypes.NamespacedName{Namespace: metav1.NamespaceSystem, Name: tokenSecretName}, &corev1.Secret{})
+		err := mgmtClient.Get(ctx, k8stypes.NamespacedName{
+			Namespace: metav1.NamespaceSystem,
+			Name:      tokenSecretName,
+		}, &corev1.Secret{})
 		if apierrors.IsNotFound(err) {
 			continue
 		}
