@@ -59,6 +59,12 @@ const (
 	RequeueInstallerConfigTime = 10 * time.Second
 )
 
+var (
+	// ErrMultipleByoHostsAttached is the error for a ByoMachine that more than one
+	// ByoHost is attached to.
+	ErrMultipleByoHostsAttached = errors.New("more than one ByoHost is attached")
+)
+
 // ByoMachineReconciler reconciles a ByoMachine object
 type ByoMachineReconciler struct {
 	client.Client
@@ -546,10 +552,6 @@ func (r *ByoMachineReconciler) getInstallerConfigAndHelper(ctx context.Context, 
 	}
 	return installerConfig, helper, ctrl.Result{}, nil
 }
-
-// ErrMultipleByoHostsAttached is the error for a ByoMachine that more than one
-// ByoHost is attached to.
-var ErrMultipleByoHostsAttached = errors.New("more than one ByoHost is attached")
 
 // multipleAttachedError returns ErrMultipleByoHostsAttached for byoMachine. The
 // reconcile cannot pick a host and retries with backoff, so it also records a
