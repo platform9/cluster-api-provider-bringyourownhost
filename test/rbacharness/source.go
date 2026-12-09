@@ -24,10 +24,10 @@ const (
 	// managerNamespace is the namespace of the namespaced RBAC objects. It also
 	// fills .Release.Namespace when the chart is rendered.
 	managerNamespace = "byoh-system"
-)
 
-// clusterRoleKind is the kind of a ClusterRole document.
-const clusterRoleKind = "ClusterRole"
+	// clusterRoleKind is the kind of a ClusterRole document.
+	clusterRoleKind = "ClusterRole"
+)
 
 var (
 	// sources lists every copy of the RBAC the API server can load. Run each row

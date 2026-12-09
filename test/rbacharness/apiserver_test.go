@@ -57,6 +57,8 @@ const (
 
 	rbacAPIGroup = "rbac.authorization.k8s.io"
 	maxLifetime  = 3600
+
+	reissuePermittedUser = "tenant-a-user"
 )
 
 var (
@@ -88,6 +90,15 @@ func run(m *testing.M) int {
 	}
 	return m.Run()
 }
+
+var (
+	// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
+	// source. The chart adds the byoh- prefix that kustomize adds on deploy.
+	reissuerRoleNames = map[Source]string{
+		SourceKustomize: "identity-reissuer",
+		SourceHelm:      "byoh-identity-reissuer",
+	}
+)
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
 // later change that tightens the RBAC must keep every row allowed.
@@ -458,15 +469,6 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		}
 	}
 }
-
-// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
-// source. The chart adds the byoh- prefix that kustomize adds on deploy.
-var reissuerRoleNames = map[Source]string{
-	SourceKustomize: "identity-reissuer",
-	SourceHelm:      "byoh-identity-reissuer",
-}
-
-const reissuePermittedUser = "tenant-a-user"
 
 // TestRBAC_ReissueGate asks the validating webhook to admit a
 // BootstrapKubeconfig that sets reissueIdentity. The API server runs the RBAC
