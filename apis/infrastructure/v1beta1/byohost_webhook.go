@@ -42,10 +42,8 @@ const (
 	// podNamespaceEnv names the environment variable that holds the namespace the
 	// manager runs in.
 	podNamespaceEnv = "POD_NAMESPACE"
-)
 
-// Paths of the Secret references in a ByoHost spec, as the webhook reports them.
-const (
+	// Paths of the Secret references in a ByoHost spec, as the webhook reports them.
 	bootstrapRefPath      = "spec.bootstrapSecret"
 	installationRefPath   = "spec.installationSecret"
 	uninstallationRefPath = "spec.uninstallationSecret"
