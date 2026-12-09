@@ -45,6 +45,15 @@ const (
 	byohGroup = "infrastructure.cluster.x-k8s.io"
 	csrGroup  = "certificates.k8s.io"
 	ownHost   = "h1-abc12"
+
+	capiGroup = "cluster.x-k8s.io"
+	rbacGroup = "rbac.authorization.k8s.io"
+
+	deniedHost = "h3-qrs77"
+	otherHost  = "h2-xyz99"
+
+	rbacAPIGroup = "rbac.authorization.k8s.io"
+	maxLifetime  = 3600
 )
 
 var (
@@ -351,13 +360,6 @@ func TestRBAC_BootstrapAccess(t *testing.T) {
 	}
 }
 
-const (
-	capiGroup = "cluster.x-k8s.io"
-	rbacGroup = "rbac.authorization.k8s.io"
-
-	deniedHost = "h3-qrs77"
-)
-
 // createDeniedHostRBAC creates the Role and RoleBinding of host h3-qrs77, which
 // no other test uses, and returns once the authorizer reflects them.
 func createDeniedHostRBAC(t *testing.T, h *Harness, host Subject) {
@@ -565,8 +567,6 @@ func TestAPIServer_Allowed(t *testing.T) {
 		}
 	}
 }
-
-const otherHost = "h2-xyz99"
 
 // tenantGroupSubject returns the identity of a certificate that holds only the
 // group of tenant-a and its own user. A real certificate also holds
@@ -838,11 +838,6 @@ func checkHostInformer(t *testing.T, h *Harness, host1 Subject) {
 		})
 	}
 }
-
-const (
-	rbacAPIGroup = "rbac.authorization.k8s.io"
-	maxLifetime  = 3600
-)
 
 // managerIdentity finds the ServiceAccount that the shipped manager
 // ClusterRole is bound to, and returns its ClusterRole name and the identity
