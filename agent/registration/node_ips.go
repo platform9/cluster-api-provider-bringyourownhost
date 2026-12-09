@@ -29,7 +29,8 @@ func (e *NodeIPError) Error() string { return e.Err.Error() }
 func (e *NodeIPError) Unwrap() error { return e.Err }
 
 // nodeIPs are the host's addresses for kubelet's --node-ip, picked at
-// registration.
+// registration from the network status the agent reports on its ByoHost, so
+// the agent and anything that reads the ByoHost get the same answer.
 type nodeIPs struct {
 	v4, v6 nodeIP
 }
@@ -78,28 +79,9 @@ func (h HostInfo) NodeIPv6() (string, error) {
 	return h.nodeIPs.v6.get()
 }
 
-// selectNodeIPs picks kubelet's node IPs from the network status the agent
-// reports on its ByoHost, so the agent and anything that reads the ByoHost get
-// the same answer.
-//
-//   - IPv4: the first global unicast IPv4 address on defaultInterface, the IPv4
-//     default-route interface. This is the address the IPv4 default-route
-//     lookup returns.
-//   - IPv6: the one global unicast IPv6 address, ULA included, on
-//     ipv6DefaultInterface, the IPv6 default-route interface. On a host with
-//     no IPv6 default route, defaultInterface is read instead, which is then
-//     the IPv4 default-route interface. Other interfaces are never looked at:
-//     they can hold addresses that aren't the host's node IP, such as a
-//     SLAAC address on the IPv4 NIC of a two-NIC host, or the pod-range
-//     address Cilium's cilium_host keeps after a reset. No address, or more
-//     than one, is an error.
-func selectNodeIPs(network []infrastructurev1beta1.NetworkStatus, defaultInterface, ipv6DefaultInterface string) *nodeIPs {
-	return &nodeIPs{
-		v4: selectIPv4(network, defaultInterface),
-		v6: selectIPv6(network, defaultInterface, ipv6DefaultInterface),
-	}
-}
-
+// selectIPv4 picks the first global unicast IPv4 address on defaultInterface,
+// the IPv4 default-route interface. This is the address the IPv4 default-route
+// lookup returns.
 func selectIPv4(network []infrastructurev1beta1.NetworkStatus, defaultInterface string) nodeIP {
 	if defaultInterface == "" {
 		return nodeIP{err: errors.New("no IPv4 node address: the host has no default route")}
@@ -117,6 +99,13 @@ func selectIPv4(network []infrastructurev1beta1.NetworkStatus, defaultInterface 
 	return nodeIP{err: fmt.Errorf("no IPv4 on default-route interface %s", defaultInterface)}
 }
 
+// selectIPv6 picks the one global unicast IPv6 address, ULA included, on
+// ipv6DefaultInterface, the IPv6 default-route interface. On a host with no
+// IPv6 default route, defaultInterface is read instead, which is then the IPv4
+// default-route interface. Other interfaces are never looked at: they can hold
+// addresses that aren't the host's node IP, such as a SLAAC address on the IPv4
+// NIC of a two-NIC host, or the pod-range address Cilium's cilium_host keeps
+// after a reset. No address, or more than one, is an error.
 func selectIPv6(network []infrastructurev1beta1.NetworkStatus, defaultInterface, ipv6DefaultInterface string) nodeIP {
 	iface, where := ipv6DefaultInterface, "IPv6 default-route interface "+ipv6DefaultInterface
 

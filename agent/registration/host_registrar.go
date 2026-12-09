@@ -106,8 +106,10 @@ func (hr *HostRegistrar) UpdateHost(ctx context.Context, byoHost *infrastructure
 	}
 
 	byoHost.Status.Network = hr.GetNetworkStatus()
-	hr.ByoHostInfo.nodeIPs = selectNodeIPs(byoHost.Status.Network,
-		hr.ByoHostInfo.DefaultNetworkInterfaceName, hr.ByoHostInfo.ipv6DefaultInterface)
+	hr.ByoHostInfo.nodeIPs = &nodeIPs{
+		v4: selectIPv4(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName),
+		v6: selectIPv6(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName, hr.ByoHostInfo.ipv6DefaultInterface),
+	}
 	klog.Infof("Node IPs: IPv4 %s, IPv6 %s", hr.ByoHostInfo.nodeIPs.v4, hr.ByoHostInfo.nodeIPs.v6)
 
 	klog.Info("Attach Host Platform details")
