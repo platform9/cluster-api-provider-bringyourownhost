@@ -35,29 +35,31 @@ const (
 	byoHostWebhookName = "vbyohost.kb.io"
 )
 
+var (
+	secretReferences = []secretReference{
+		{
+			path:  "spec.bootstrapSecret",
+			field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference { return &spec.BootstrapSecret },
+		},
+		{
+			path: "spec.installationSecret",
+			field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
+				return &spec.InstallationSecret
+			},
+		},
+		{
+			path: "spec.uninstallationSecret",
+			field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
+				return &spec.UninstallationSecret
+			},
+		},
+	}
+)
+
 // secretReference names one of the three Secret references of a ByoHost and reaches it in a spec.
 type secretReference struct {
 	path  string
 	field func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference
-}
-
-var secretReferences = []secretReference{
-	{
-		path:  "spec.bootstrapSecret",
-		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference { return &spec.BootstrapSecret },
-	},
-	{
-		path: "spec.installationSecret",
-		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
-			return &spec.InstallationSecret
-		},
-	},
-	{
-		path: "spec.uninstallationSecret",
-		field: func(spec *infrastructurev1beta1.ByoHostSpec) **corev1.ObjectReference {
-			return &spec.UninstallationSecret
-		},
-	},
 }
 
 // onboardedHost is a host whose request the approver approved.
