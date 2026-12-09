@@ -26,8 +26,10 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
-// bootstrapKubeconfigKind is the kind of the owner that issued the host.
-const bootstrapKubeconfigKind = "BootstrapKubeconfig"
+const (
+	// bootstrapKubeconfigKind is the kind of the owner that issued the host.
+	bootstrapKubeconfigKind = "BootstrapKubeconfig"
+)
 
 // HostRBACReconciler owns the lifetime of the host-scoped Role and RoleBinding
 // that the approver creates. Once the host has a ByoHost, the ByoHost becomes
