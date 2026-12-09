@@ -43,6 +43,10 @@ import (
 )
 
 const (
+	// hostRBACName is the name of the Role and RoleBinding the approver creates for
+	// the host admissionIdentity.
+	hostRBACName = "byoh-host-worker-1-a1b2c"
+
 	admissionNamespace = "tenant-a"
 	admissionHostName  = "worker-1"
 	admissionTokenID   = "abcdef"
@@ -1518,10 +1522,6 @@ func TestByoAdmissionReconciler_Reconcile_CredentialSecretDeleteFails(t *testing
 	require.Len(t, conditions, 1)
 	assert.False(t, credentialSecretExists(t, cl, bkcName))
 }
-
-// hostRBACName is the name of the Role and RoleBinding the approver creates for
-// the host admissionIdentity.
-const hostRBACName = "byoh-host-worker-1-a1b2c"
 
 // wantHostRole returns the Role the approver creates for admissionIdentity.
 func wantHostRole() *rbacv1.Role {
