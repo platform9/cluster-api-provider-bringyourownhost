@@ -12,8 +12,11 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -296,7 +299,7 @@ func TestBootstrapKubeconfig_ValidateUpdate_statusWrites(t *testing.T) {
 
 			if tc.wantErr {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), "cannot write the status of BootstrapKubeconfig")
+				require.ErrorIs(t, err, errStatusWriteDenied)
 
 				return
 			}
@@ -304,3 +307,121 @@ func TestBootstrapKubeconfig_ValidateUpdate_statusWrites(t *testing.T) {
 		})
 	}
 }
+
+// TestBootstrapKubeconfigWebhook_statusWrites sends status writes through a
+// real API server. RBAC lets the tenant group write the status, so only the
+// webhook can deny it.
+func TestBootstrapKubeconfigWebhook_statusWrites(t *testing.T) {
+	testEnv, testScheme := startByoHostWebhookEnv(t)
+
+	managerClient := newWebhookUserClientInGroups(t, testEnv, testScheme, kaapiManagerServiceAccount, masterGroups)
+	bootstrapKubeconfig := &BootstrapKubeconfig{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "worker-1",
+			Namespace: statusTenant,
+		},
+		Spec: BootstrapKubeconfigSpec{
+			HostName: "worker-1",
+		},
+	}
+	err := managerClient.Create(t.Context(), bootstrapKubeconfig)
+	require.NoError(t, err)
+
+	const tenantGroup = "tenant-users"
+	clusterRole := &rbacv1.ClusterRole{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-bootstrapkubeconfig-writer"},
+		Rules: []rbacv1.PolicyRule{
+			{
+				APIGroups: []string{GroupVersion.Group},
+				Resources: []string{bootstrapKubeconfigsResource, bootstrapKubeconfigsResource + "/" + statusSubResource},
+				Verbs:     []string{"get", "update"},
+			},
+		},
+	}
+	err = managerClient.Create(t.Context(), clusterRole)
+	require.NoError(t, err)
+	clusterRoleBinding := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "tenant-bootstrapkubeconfig-writer"},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     clusterRole.Name,
+		},
+		Subjects: []rbacv1.Subject{
+			{
+				APIGroup: "rbac.authorization.k8s.io",
+				Kind:     "Group",
+				Name:     tenantGroup,
+			},
+		},
+	}
+	err = managerClient.Create(t.Context(), clusterRoleBinding)
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name      string
+		userName  string
+		groups    []string
+		wantAllow bool
+	}{
+		{
+			name:      "fixed-namespace manager",
+			userName:  kaapiManagerServiceAccount,
+			groups:    []string{tenantGroup},
+			wantAllow: true,
+		},
+		{
+			name:      "byoh-system manager",
+			userName:  byohSystemManagerServiceAccount,
+			groups:    []string{tenantGroup},
+			wantAllow: true,
+		},
+		{
+			name:      "cluster admin",
+			userName:  "kubernetes-admin",
+			groups:    []string{"system:masters"},
+			wantAllow: true,
+		},
+		{
+			name:      "tenant user",
+			userName:  "du:alice@example.com",
+			groups:    []string{tenantGroup},
+			wantAllow: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			userClient := newWebhookUserClientInGroups(t, testEnv, testScheme, tc.userName, tc.groups)
+
+			current := &BootstrapKubeconfig{}
+			err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+			require.NoError(t, err)
+			current.Status.TokenID = "abcdef"
+			err = userClient.Status().Update(t.Context(), current)
+
+			if tc.wantAllow {
+				require.NoError(t, err)
+
+				return
+			}
+			require.Error(t, err)
+			assert.True(t, apierrors.IsForbidden(err), "want a forbidden error, got %v", err)
+		})
+	}
+
+	t.Run("tenant user updates the object itself", func(t *testing.T) {
+		userClient := newWebhookUserClientInGroups(t, testEnv, testScheme, "du:alice@example.com", []string{tenantGroup})
+
+		current := &BootstrapKubeconfig{}
+		err := userClient.Get(t.Context(), client.ObjectKeyFromObject(bootstrapKubeconfig), current)
+		require.NoError(t, err)
+		current.Labels = map[string]string{"team": "a"}
+		err = userClient.Update(t.Context(), current)
+		require.NoError(t, err)
+	})
+}
+
+// bootstrapKubeconfigsResource is the resource name RBAC rules use for
+// BootstrapKubeconfigs.
+const bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
