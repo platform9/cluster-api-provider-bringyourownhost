@@ -55,7 +55,7 @@ func HostRBACRequests(_ context.Context, obj client.Object) []reconcile.Request 
 	case *infrastructurev1beta1.ByoHost:
 		return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(o)}}
 	case *infrastructurev1beta1.BootstrapKubeconfig:
-		host, err := identity.Parse(o.Status.ApprovedCommonName)
+		host, err := identity.Parse(o.Status.CSR.CommonName)
 		if err != nil {
 			return nil
 		}
@@ -95,9 +95,9 @@ func (r *HostRBACReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		}
 
 		if !hostGone {
-			err = r.ownByoHost(ctx, byoHost, obj)
+			err = r.setByohostAsOwner(ctx, byoHost, obj)
 		} else {
-			err = r.deleteIfUnowned(ctx, obj, req.Name)
+			err = r.deleteIfOrphaned(ctx, obj, req.Name)
 		}
 		if err != nil {
 			return reconcile.Result{}, err
@@ -107,10 +107,10 @@ func (r *HostRBACReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	return reconcile.Result{}, nil
 }
 
-// ownByoHost makes byoHost the only owner of obj, in one update. A
+// setByohostAsOwner makes byoHost the only owner of obj, in one update. A
 // BootstrapKubeconfig owner left in place keeps obj alive after the ByoHost is
 // deleted.
-func (r *HostRBACReconciler) ownByoHost(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, obj client.Object) error {
+func (r *HostRBACReconciler) setByohostAsOwner(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, obj client.Object) error {
 	scheme := r.Client.Scheme()
 
 	owned, err := controllerutil.HasOwnerReference(obj.GetOwnerReferences(), byoHost, scheme)
@@ -139,13 +139,13 @@ func (r *HostRBACReconciler) ownByoHost(ctx context.Context, byoHost *infrastruc
 	return nil
 }
 
-// deleteIfUnowned deletes obj when its host is gone. The caller has checked that
+// deleteIfOrphaned deletes obj when its host is gone. The caller has checked that
 // the ByoHost named byoHostName is gone. A ByoHost owner on obj records that the
 // host registered, so its deletion ends the host. Otherwise the host never
 // registered, and obj stays while a BootstrapKubeconfig that owns it exists. A
 // BootstrapKubeconfig recreated under the same name has another UID and does not
 // count.
-func (r *HostRBACReconciler) deleteIfUnowned(ctx context.Context, obj client.Object, byoHostName string) error {
+func (r *HostRBACReconciler) deleteIfOrphaned(ctx context.Context, obj client.Object, byoHostName string) error {
 	for _, owner := range obj.GetOwnerReferences() {
 		if ownerGroupKind(&owner) == "ByoHost" && owner.Name == byoHostName {
 			return r.delete(ctx, obj)
