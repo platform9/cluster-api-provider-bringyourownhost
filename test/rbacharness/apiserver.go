@@ -145,10 +145,10 @@ func (s *apiServer) allowed(ctx context.Context, sub subject, attrs *authv1.Reso
 	return result.Status.Allowed, nil
 }
 
-// CreateRBAC creates role and binding in the API server. Use it for the
+// createRBAC creates role and binding in the API server. Use it for the
 // objects the manager creates at runtime, which no shipped file holds.
-func (h *Harness) CreateRBAC(ctx context.Context, role *rbacv1.Role, binding *rbacv1.RoleBinding) error {
-	rbac := h.clients.RbacV1()
+func (s *apiServer) createRBAC(ctx context.Context, role *rbacv1.Role, binding *rbacv1.RoleBinding) error {
+	rbac := s.clients.RbacV1()
 
 	_, err := rbac.Roles(role.Namespace).Create(ctx, role, metav1.CreateOptions{})
 	if err != nil {
@@ -163,26 +163,26 @@ func (h *Harness) CreateRBAC(ctx context.Context, role *rbacv1.Role, binding *rb
 	return nil
 }
 
-// AdminConfig returns a config with full access to the API server, for setting
+// adminConfig returns a config with full access to the API server, for setting
 // up the objects a test acts on.
-func (h *Harness) AdminConfig() *rest.Config {
-	return h.env.Config
+func (s *apiServer) adminConfig() *rest.Config {
+	return s.env.Config
 }
 
-// ClientConfig returns a config that authenticates to the API server as
-// subject, with a client certificate that has the user and groups of subject.
+// clientConfig returns a config that authenticates to the API server as
+// sub, with a client certificate that has the user and groups of sub.
 // system:authenticated is left out, because the API server adds it.
-func (h *Harness) ClientConfig(subject Subject) (*rest.Config, error) {
-	groups := make([]string, 0, len(subject.Groups))
-	for _, group := range subject.Groups {
+func (s *apiServer) clientConfig(sub subject) (*rest.Config, error) {
+	groups := make([]string, 0, len(sub.groups))
+	for _, group := range sub.groups {
 		if group != authenticatedGroup {
 			groups = append(groups, group)
 		}
 	}
 
-	user, err := h.env.AddUser(envtest.User{Name: subject.User, Groups: groups}, h.env.Config)
+	user, err := s.env.AddUser(envtest.User{Name: sub.user, Groups: groups}, s.env.Config)
 	if err != nil {
-		return nil, fmt.Errorf("add user %q: %w", subject.User, err)
+		return nil, fmt.Errorf("add user %q: %w", sub.user, err)
 	}
 
 	return user.Config(), nil
