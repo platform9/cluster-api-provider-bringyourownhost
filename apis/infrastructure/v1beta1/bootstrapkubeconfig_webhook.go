@@ -27,32 +27,33 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
-var (
-	// errStatusWriteDenied is the error for a requester that may not write the
-	// status of a BootstrapKubeconfig.
-	errStatusWriteDenied = errors.New("status write denied")
-)
-
 const (
 	// ReissueVerb is the verb a requester needs on bootstrapkubeconfigs to set
 	// spec.reissueIdentity.
 	ReissueVerb = "reissue"
+
+	// APIServerURLScheme is the url scheme for the APIServer
+	APIServerURLScheme = "https"
+
+	// DefaultTokenExpiry is how long a bootstrap token is valid after it is issued.
+	DefaultTokenExpiry = 30 * time.Minute
 )
 
 var (
+	// errStatusWriteDenied is the error for a requester that may not write the
+	// status of a BootstrapKubeconfig.
+	errStatusWriteDenied = errors.New("status write denied")
+
 	// ErrReissueDenied is the error for a requester that does not hold the reissue
 	// verb.
 	ErrReissueDenied = errors.New("reissue denied")
+
+	// log is for logging in this package.
+	bootstrapkubeconfiglog = logf.Log.WithName("bootstrapkubeconfig-resource")
+
+	_ admission.CustomValidator = &BootstrapKubeconfigValidator{}
+	_ admission.CustomDefaulter = &BootstrapKubeconfigDefaulter{}
 )
-
-// log is for logging in this package.
-var bootstrapkubeconfiglog = logf.Log.WithName("bootstrapkubeconfig-resource")
-
-// APIServerURLScheme is the url scheme for the APIServer
-const APIServerURLScheme = "https"
-
-// DefaultTokenExpiry is how long a bootstrap token is valid after it is issued.
-const DefaultTokenExpiry = 30 * time.Minute
 
 // SetupWebhookWithManager registers the webhooks. The validator uses reviews to
 // check whether a requester may reissue.
@@ -68,9 +69,6 @@ func (r *BootstrapKubeconfig) SetupWebhookWithManager(mgr ctrl.Manager, reviews 
 
 //+kubebuilder:webhook:path=/mutate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig,mutating=true,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs,verbs=create,versions=v1beta1,name=mbootstrapkubeconfig.kb.io,admissionReviewVersions=v1
 //+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs;bootstrapkubeconfigs/status,verbs=create;update,versions=v1beta1,name=vbootstrapkubeconfig.kb.io,admissionReviewVersions=v1
-
-var _ admission.CustomValidator = &BootstrapKubeconfigValidator{}
-var _ admission.CustomDefaulter = &BootstrapKubeconfigDefaulter{}
 
 // +k8s:deepcopy-gen=false
 // BootstrapKubeconfigDefaulter fills in the field a caller must not own: who

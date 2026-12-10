@@ -1749,7 +1749,7 @@ func reissueBootstrapKubeconfig(reissueIdentity string) *infrastructurev1beta1.B
 }
 
 func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
-	const otherIdentity = "byoh:host:dg-d-default-service:worker-1-xyz99"
+	const otherIdentity = "byoh:host:tenant-a:worker-1-xyz99"
 
 	testCases := []struct {
 		name         string
@@ -1772,14 +1772,14 @@ func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
 				reissueByoHost("worker-1-a1b2c", admissionIdentity),
 				approvedBootstrapKubeconfig("worker-1-first", "fedcba", "byoh-csr-first", admissionIdentity),
 			},
-			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by BootstrapKubeconfig "worker-1-first"`,
+			wantMessage: `common name "byoh:host:tenant-a:worker-1-a1b2c" is already held by BootstrapKubeconfig "worker-1-first"`,
 		},
 		{
 			name: "reissue when no ByoHost holds the identity",
 			objects: []client.Object{
 				reissueBootstrapKubeconfig(admissionIdentity),
 			},
-			wantMessage: `reissue of common name "byoh:host:dg-d-default-service:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 0: []`,
+			wantMessage: `reissue of common name "byoh:host:tenant-a:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 0: []`,
 		},
 		{
 			name: "reissue when two ByoHosts hold the identity",
@@ -1788,7 +1788,7 @@ func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
 				reissueByoHost("worker-1-a1b2c", admissionIdentity),
 				reissueByoHost("worker-1-copy", admissionIdentity),
 			},
-			wantMessage: `reissue of common name "byoh:host:dg-d-default-service:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 2: [worker-1-a1b2c worker-1-copy]`,
+			wantMessage: `reissue of common name "byoh:host:tenant-a:worker-1-a1b2c" needs exactly one ByoHost that holds it, found 2: [worker-1-a1b2c worker-1-copy]`,
 		},
 		{
 			name: "identity held by a ByoHost without reissue identity",
@@ -1796,7 +1796,7 @@ func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
 				admissionBootstrapKubeconfig("worker-1-reissue", admissionNamespace, admissionTokenID),
 				reissueByoHost("worker-1-a1b2c", admissionIdentity),
 			},
-			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
+			wantMessage: `common name "byoh:host:tenant-a:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
 		},
 		{
 			name: "identity held by a ByoHost while the reissue identity is another one",
@@ -1804,7 +1804,7 @@ func TestByoAdmissionReconciler_Reconcile_Reissue(t *testing.T) {
 				reissueBootstrapKubeconfig(otherIdentity),
 				reissueByoHost("worker-1-a1b2c", admissionIdentity),
 			},
-			wantMessage: `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
+			wantMessage: `common name "byoh:host:tenant-a:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`,
 		},
 	}
 
