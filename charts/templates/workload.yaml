@@ -1402,6 +1402,146 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  labels:
+    cluster.x-k8s.io/provider: infrastructure-byoh
+    cluster.x-k8s.io/v1beta1: v1beta1
+  name: bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
+spec:
+  group: infrastructure.cluster.x-k8s.io
+  names:
+    kind: BootstrapKubeconfig
+    listKind: BootstrapKubeconfigList
+    plural: bootstrapkubeconfigs
+    singular: bootstrapkubeconfig
+  scope: Namespaced
+  versions:
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          description: BootstrapKubeconfig is the Schema for the bootstrapkubeconfigs API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: BootstrapKubeconfigSpec defines the desired state of BootstrapKubeconfig
+              properties:
+                apiserver:
+                  description: APIServer is the address of the kubernetes cluster (https://hostname:port).
+                  type: string
+                certificate-authority-data:
+                  description: CertificateAuthorityData contains PEM-encoded certificate authority certificates.
+                  type: string
+                createdBy:
+                  description: |-
+                    CreatedBy is the authenticated identity that created this object. The
+                    mutating webhook overwrites whatever the request body carried, so a
+                    caller cannot claim to be someone else. The grant that scopes the
+                    credential Secret's read binds to it.
+                  type: string
+                hostName:
+                  description: |-
+                    HostName is the host this object onboards. The CSR approver compares it
+                    against the host name part of the certificate identity, so one object
+                    can only ever produce a certificate for this host.
+                  type: string
+                  x-kubernetes-validations:
+                    - message: hostName is immutable
+                      rule: self == oldSelf
+                insecure-skip-tls-verify:
+                  default: false
+                  description: InsecureSkipTLSVerify skips the validity check for the server's certificate. This will make your HTTPS connections insecure.
+                  type: boolean
+              required:
+                - hostName
+              type: object
+              x-kubernetes-validations:
+                - message: createdBy is immutable
+                  rule: has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)
+            status:
+              description: BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
+              properties:
+                bootstrapKubeconfigData:
+                  description: |-
+                    BootstrapKubeconfigData is an optional reference to a bootstrap kubeconfig info
+                    for starting the host registration process
+
+                    Deprecated: the credential now lives in the Secret named by
+                    CredentialSecretRef. This field will stop being populated once the
+                    controller writes that Secret, and will be removed once nothing reads it.
+                  type: string
+                credentialSecretRef:
+                  description: |-
+                    CredentialSecretRef names the Secret holding this object's credential,
+                    in this object's namespace. byohctl reads it to find the credential and
+                    the RBAC controller reads it to know which Secret its grant should name.
+                  type: string
+                csr:
+                  description: |-
+                    CSR is the certificate request the approver claimed or approved for this
+                    object's token.
+                  properties:
+                    approval:
+                      description: |-
+                        Approval is how far the request got. The controller sets NotApproved when
+                        it records the token ID. The approver sets Claimed before it approves the
+                        request and Approved after.
+                      enum:
+                        - NotApproved
+                        - Claimed
+                        - Approved
+                      type: string
+                    commonName:
+                      description: |-
+                        CommonName is the common name of the request named by Name. The approver
+                        denies a request for a common name that another object in the tenant
+                        holds.
+                      type: string
+                    name:
+                      description: |-
+                        Name is the certificate request the approver claimed or approved. It is set
+                        together with Approval, and the token cannot get another request approved.
+                      type: string
+                  type: object
+                tokenExpiresAt:
+                  description: |-
+                    TokenExpiresAt is when the bootstrap token this object issued stops
+                    working. It is written by the controller, so a caller cannot choose it.
+                  format: date-time
+                  type: string
+                tokenID:
+                  description: |-
+                    TokenID is the public half of the issued bootstrap token. A certificate
+                    request authenticates as system:bootstrap:<TokenID>, which is how the
+                    approver finds the object that issued the token it is being asked to
+                    trust.
+                  type: string
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
     cert-manager.io/inject-ca-from: '{{ .Release.Namespace }}/byoh-serving-cert'
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
@@ -1530,119 +1670,6 @@ metadata:
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
     cluster.x-k8s.io/v1beta1: v1beta1
-  name: bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
-spec:
-  group: infrastructure.cluster.x-k8s.io
-  names:
-    kind: BootstrapKubeconfig
-    listKind: BootstrapKubeconfigList
-    plural: bootstrapkubeconfigs
-    singular: bootstrapkubeconfig
-  scope: Namespaced
-  versions:
-    - name: v1beta1
-      schema:
-        openAPIV3Schema:
-          description: BootstrapKubeconfig is the Schema for the bootstrapkubeconfigs API
-          properties:
-            apiVersion:
-              description: |-
-                APIVersion defines the versioned schema of this representation of an object.
-                Servers should convert recognized schemas to the latest internal value, and
-                may reject unrecognized values.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-              type: string
-            kind:
-              description: |-
-                Kind is a string value representing the REST resource this object represents.
-                Servers may infer this from the endpoint the client submits requests to.
-                Cannot be updated.
-                In CamelCase.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-              type: string
-            metadata:
-              type: object
-            spec:
-              description: BootstrapKubeconfigSpec defines the desired state of BootstrapKubeconfig
-              properties:
-                apiserver:
-                  description: APIServer is the address of the kubernetes cluster (https://hostname:port).
-                  type: string
-                certificate-authority-data:
-                  description: CertificateAuthorityData contains PEM-encoded certificate authority certificates.
-                  type: string
-                createdBy:
-                  description: |-
-                    CreatedBy is the authenticated identity that created this object. The
-                    mutating webhook overwrites whatever the request body carried, so a
-                    caller cannot claim to be someone else. The grant that scopes the
-                    credential Secret's read binds to it.
-                  type: string
-                hostName:
-                  description: |-
-                    HostName is the host this object onboards. The CSR approver compares it
-                    against the host name part of the certificate identity, so one object
-                    can only ever produce a certificate for this host.
-                  type: string
-                  x-kubernetes-validations:
-                    - message: hostName is immutable
-                      rule: self == oldSelf
-                insecure-skip-tls-verify:
-                  default: false
-                  description: InsecureSkipTLSVerify skips the validity check for the server's certificate. This will make your HTTPS connections insecure.
-                  type: boolean
-              required:
-                - hostName
-              type: object
-              x-kubernetes-validations:
-                - message: createdBy is immutable
-                  rule: has(self.createdBy) == has(oldSelf.createdBy) && (!has(self.createdBy) || self.createdBy == oldSelf.createdBy)
-            status:
-              description: BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
-              properties:
-                bootstrapKubeconfigData:
-                  description: |-
-                    BootstrapKubeconfigData is an optional reference to a bootstrap kubeconfig info
-                    for starting the host registration process
-
-                    Deprecated: the credential now lives in the Secret named by
-                    CredentialSecretRef. This field will stop being populated once the
-                    controller writes that Secret, and will be removed once nothing reads it.
-                  type: string
-                credentialSecretRef:
-                  description: |-
-                    CredentialSecretRef names the Secret holding this object's credential,
-                    in this object's namespace. byohctl reads it to find the credential and
-                    the RBAC controller reads it to know which Secret its grant should name.
-                  type: string
-                tokenExpiresAt:
-                  description: |-
-                    TokenExpiresAt is when the bootstrap token this object issued stops
-                    working. It is written by the controller, so a caller cannot choose it.
-                  format: date-time
-                  type: string
-                tokenID:
-                  description: |-
-                    TokenID is the public half of the issued bootstrap token. A certificate
-                    request authenticates as system:bootstrap:<TokenID>, which is how the
-                    approver finds the object that issued the token it is being asked to
-                    trust.
-                  type: string
-              type: object
-          type: object
-      served: true
-      storage: true
-      subresources:
-        status: {}
----
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.21.0
-  labels:
-    cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
     clusterctl.cluster.x-k8s.io/move: ""
   name: k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
 spec:
@@ -1736,6 +1763,7 @@ spec:
             - --byohostagent-heartbeat-timeout={{ .Values.byohostAgentHeartbeatTimeout | default "120s" }}
             - --bootstrap-apiserver-url={{ .Values.bootstrapAPIServerURL | default "" }}
             - --customer-fqdn-label={{ .Values.customerFQDNLabel | default "" }}
+            - --tenant-revoked-annotation={{ .Values.tenantRevokedAnnotation | default "" }}
             - --bootstrap-apiserver-host-template={{ .Values.bootstrapAPIServerHostTemplate | default "byoh.k8s.{customerFqdn}" }}
           command:
             - /manager
@@ -1744,6 +1772,10 @@ spec:
               value: ${MANUAL_CSR_APPROVAL:=disable}
             - name: BYOH_SKIP_KERNEL_MODULE_CLEANUP
               value: ${BYOH_SKIP_KERNEL_MODULE_CLEANUP:=disable}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           image: '{{ .Values.byohImage }}'
           name: manager
           ports:
@@ -1927,6 +1959,7 @@ webhooks:
           - UPDATE
         resources:
           - bootstrapkubeconfigs
+          - bootstrapkubeconfigs/status
     sideEffects: None
   - admissionReviewVersions:
       - v1

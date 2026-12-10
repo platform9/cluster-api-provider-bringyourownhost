@@ -8,8 +8,19 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+)
+
+const (
+	// statusSubResource is the subresource name of a status write in an
+	// admission request.
+	statusSubResource = "status"
 )
 
 func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
@@ -101,7 +112,8 @@ func TestBootstrapKubeconfig_ValidateOptionalAPIServerAndCA(t *testing.T) {
 
 			var err error
 			if tc.update {
-				_, err = obj.ValidateUpdate(t.Context(), &BootstrapKubeconfig{}, obj)
+				ctx := admission.NewContextWithRequest(t.Context(), admission.Request{})
+				_, err = obj.ValidateUpdate(ctx, &BootstrapKubeconfig{}, obj)
 			} else {
 				_, err = obj.ValidateCreate(t.Context(), obj)
 			}
@@ -152,6 +164,143 @@ func TestBootstrapKubeconfig_ValidateCreateHostName(t *testing.T) {
 			_, err := obj.ValidateCreate(t.Context(), obj)
 
 			assert.Equal(t, tc.wantErr, err)
+		})
+	}
+}
+
+func TestManagerServiceAccounts(t *testing.T) {
+	testCases := []struct {
+		name         string
+		podNamespace string
+		want         map[string]struct{}
+	}{
+		{
+			name:         "POD_NAMESPACE unset",
+			podNamespace: "",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:      {},
+				byohSystemManagerServiceAccount: {},
+			},
+		},
+		{
+			name:         "POD_NAMESPACE set",
+			podNamespace: "pcd",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:                          {},
+				byohSystemManagerServiceAccount:                     {},
+				"system:serviceaccount:pcd:byoh-controller-manager": {},
+			},
+		},
+		{
+			name:         "POD_NAMESPACE equals a fixed namespace",
+			podNamespace: "byoh-system",
+			want: map[string]struct{}{
+				kaapiManagerServiceAccount:      {},
+				byohSystemManagerServiceAccount: {},
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(podNamespaceEnv, tc.podNamespace)
+
+			got := managerServiceAccounts()
+
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestBootstrapKubeconfig_ValidateUpdate_statusWrites(t *testing.T) {
+	const podNamespaceAccount = "system:serviceaccount:pcd:byoh-controller-manager"
+
+	testCases := []struct {
+		name         string
+		podNamespace string
+		subResource  string
+		userName     string
+		groups       []string
+		wantErr      bool
+	}{
+		{
+			name:         "manager from POD_NAMESPACE",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     podNamespaceAccount,
+		},
+		{
+			name:         "fixed manager with POD_NAMESPACE set",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     kaapiManagerServiceAccount,
+		},
+		{
+			name:        "fixed manager with POD_NAMESPACE unset",
+			subResource: statusSubResource,
+			userName:    byohSystemManagerServiceAccount,
+		},
+		{
+			name:        "manager named after a namespace when POD_NAMESPACE is unset",
+			subResource: statusSubResource,
+			userName:    podNamespaceAccount,
+			wantErr:     true,
+		},
+		{
+			name:        "member of system:masters",
+			subResource: statusSubResource,
+			userName:    "kubernetes-admin",
+			groups:      []string{"system:masters"},
+		},
+		{
+			name:         "other user",
+			podNamespace: "pcd",
+			subResource:  statusSubResource,
+			userName:     "du:alice@example.com",
+			groups:       []string{"tenant-users"},
+			wantErr:      true,
+		},
+		{
+			name:        "other user writing the object itself",
+			subResource: "",
+			userName:    "du:alice@example.com",
+			groups:      []string{"tenant-users"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(podNamespaceEnv, tc.podNamespace)
+
+			bootstrapKubeconfig := &BootstrapKubeconfig{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "worker-1",
+					Namespace: "tenant-a",
+				},
+				Spec: BootstrapKubeconfigSpec{
+					HostName: "worker-1",
+				},
+			}
+			ctx := admission.NewContextWithRequest(t.Context(), admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					SubResource: tc.subResource,
+					UserInfo: authenticationv1.UserInfo{
+						Username: tc.userName,
+						Groups:   tc.groups,
+					},
+				},
+			})
+			validator := &BootstrapKubeconfig{}
+
+			_, err := validator.ValidateUpdate(ctx, bootstrapKubeconfig, bootstrapKubeconfig)
+
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "cannot write the status of BootstrapKubeconfig")
+
+				return
+			}
+			require.NoError(t, err)
 		})
 	}
 }

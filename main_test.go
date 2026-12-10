@@ -261,3 +261,58 @@ func TestManagerStopsWhenSetupContextIsCanceled(t *testing.T) {
 		t.Fatal("manager did not stop within a minute of canceling the setup context")
 	}
 }
+
+func TestParseCertificateLifetimeSeconds(t *testing.T) {
+	// parseCertificateLifetimeSeconds writes a package variable, so this test does
+	// not run in parallel.
+	original := maxCertificateLifetimeSecs
+	t.Cleanup(func() { maxCertificateLifetimeSecs = original })
+
+	testCases := []struct {
+		name    string
+		input   string
+		want    int
+		wantErr bool
+	}{
+		{
+			name:  "default of one year",
+			input: "31536000",
+			want:  31536000,
+		},
+		{
+			name:  "minimum",
+			input: "1",
+			want:  1,
+		},
+		{
+			name:    "zero",
+			input:   "0",
+			wantErr: true,
+		},
+		{
+			name:    "negative",
+			input:   "-1",
+			wantErr: true,
+		},
+		{
+			name:    "not a number",
+			input:   "one year",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			maxCertificateLifetimeSecs = 0
+
+			err := parseCertificateLifetimeSeconds(tc.input)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Zero(t, maxCertificateLifetimeSecs, "a rejected value must not change the setting")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, maxCertificateLifetimeSecs)
+		})
+	}
+}
