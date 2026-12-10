@@ -32,9 +32,9 @@ import (
 )
 
 const (
-	revokedTenant     = "dg-d-default-service"
+	revokedTenant     = "tenant-a"
 	revokedAnnotation = "example.com/byoh-revoked"
-	revokedIdentity   = "byoh:host:dg-d-default-service:worker-1-a1b2c"
+	revokedIdentity   = "byoh:host:tenant-a:worker-1-a1b2c"
 	revokedTokenID    = "abcdef"
 	revokedLifetime   = 3600
 )
@@ -223,9 +223,9 @@ func TestByoAdmissionReconciler_Reconcile_revokedAfterClaim(t *testing.T) {
 	bkc := &infrastructurev1beta1.BootstrapKubeconfig{}
 	err := r.Client.Get(t.Context(), bkcKey, bkc)
 	require.NoError(t, err)
-	bkc.Status.CSRApproval = infrastructurev1beta1.CSRClaimed
-	bkc.Status.ApprovedCSRName = csr.Name
-	bkc.Status.ApprovedCommonName = revokedIdentity
+	bkc.Status.CSR.Approval = infrastructurev1beta1.CSRClaimed
+	bkc.Status.CSR.Name = csr.Name
+	bkc.Status.CSR.CommonName = revokedIdentity
 	err = r.Client.Status().Update(t.Context(), bkc)
 	require.NoError(t, err)
 
@@ -238,7 +238,7 @@ func TestByoAdmissionReconciler_Reconcile_revokedAfterClaim(t *testing.T) {
 	require.NoError(t, err)
 
 	err = r.checkCommonNameFree(t.Context(), other, revokedIdentity)
-	require.EqualError(t, err, `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by BootstrapKubeconfig "worker-1-a1b2c"`)
+	require.EqualError(t, err, `common name "byoh:host:tenant-a:worker-1-a1b2c" is already held by BootstrapKubeconfig "worker-1-a1b2c"`)
 
 	_, err = r.Reconcile(t.Context(), ctrl.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
 	require.NoError(t, err)
@@ -253,9 +253,11 @@ func TestByoAdmissionReconciler_Reconcile_revokedAfterClaim(t *testing.T) {
 	require.NoError(t, err)
 	wantStatus := infrastructurev1beta1.BootstrapKubeconfigStatus{
 		TokenID:            revokedTokenID,
-		CSRApproval:        infrastructurev1beta1.CSRNotApproved,
-		ApprovedCSRName:    csr.Name,
-		ApprovedCommonName: revokedIdentity,
+		CSR: infrastructurev1beta1.CSRStatus{
+			Approval:   infrastructurev1beta1.CSRNotApproved,
+			Name:       csr.Name,
+			CommonName: revokedIdentity,
+		},
 	}
 	assert.Equal(t, wantStatus, got.Status)
 
@@ -279,7 +281,7 @@ func TestByoAdmissionReconciler_checkCommonNameFree_heldByHost(t *testing.T) {
 
 	err = r.checkCommonNameFree(t.Context(), bkc, revokedIdentity)
 
-	require.EqualError(t, err, `common name "byoh:host:dg-d-default-service:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`)
+	require.EqualError(t, err, `common name "byoh:host:tenant-a:worker-1-a1b2c" is already held by ByoHost "worker-1-a1b2c"`)
 }
 
 // TestByoAdmissionReconciler_Reconcile_tenantReadFails fails the Namespace read

@@ -41,11 +41,11 @@ import (
 )
 
 const (
-	admissionNamespace = "dg-d-default-service"
+	admissionNamespace = "tenant-a"
 	admissionHostName  = "worker-1"
 	admissionTokenID   = "abcdef"
 	admissionCSRName   = "byoh-csr-worker-1"
-	admissionIdentity  = "byoh:host:dg-d-default-service:worker-1-a1b2c"
+	admissionIdentity  = "byoh:host:tenant-a:worker-1-a1b2c"
 	admissionUsername  = "system:bootstrap:abcdef"
 
 	// admissionMaxLifetime is the cap the tests set on the approver, and the
@@ -215,7 +215,7 @@ func TestByoAdmissionReconciler_Reconcile_BootstrapKubeconfigLookup(t *testing.T
 			},
 			bkcs: []client.Object{
 				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
-				admissionBootstrapKubeconfig("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-d3e4f", "tenant-b", admissionTokenID),
 			},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 2`),
@@ -243,7 +243,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 	approved := certv1.CertificateSigningRequestCondition{
 		Type:   certv1.CertificateApproved,
 		Status: corev1.ConditionTrue,
-		Reason: "Approved by ByoAdmission Controller",
+		Reason: "ApprovedByByoAdmissionController",
 	}
 	denied := func(message string) certv1.CertificateSigningRequestCondition {
 		return certv1.CertificateSigningRequestCondition{
@@ -273,7 +273,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 		{
 			name: "other host",
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
-				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-default-service:worker-10-a1b2c")
+				return admissionCSR(t, admissionUsername, "byoh:host:tenant-a:worker-10-a1b2c")
 			},
 			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
@@ -284,11 +284,11 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 		{
 			name: "other tenant",
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
-				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-r1:worker-1-a1b2c")
+				return admissionCSR(t, admissionUsername, "byoh:host:tenant-b:worker-1-a1b2c")
 			},
 			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
-				denied(`token "abcdef" was issued in namespace "dg-d-default-service", but the request asks for tenant "dg-d-r1"`),
+				denied(`token "abcdef" was issued in namespace "tenant-a", but the request asks for tenant "tenant-b"`),
 			},
 			wantErr: false,
 		},
@@ -310,7 +310,7 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 			},
 			bkcs: []client.Object{
 				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
-				admissionBootstrapKubeconfig("worker-1-d3e4f", "dg-d-r1", admissionTokenID),
+				admissionBootstrapKubeconfig("worker-1-d3e4f", "tenant-b", admissionTokenID),
 			},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
 				denied(`exactly one BootstrapKubeconfig must have token id "abcdef", found 2`),
@@ -390,22 +390,22 @@ func TestByoAdmissionReconciler_Reconcile(t *testing.T) {
 		{
 			name: "common name without the host prefix",
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
-				return admissionCSR(t, admissionUsername, "dg-d-default-service:worker-1-a1b2c")
+				return admissionCSR(t, admissionUsername, "tenant-a:worker-1-a1b2c")
 			},
 			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
-				denied(`common name is not a host identity: identity "dg-d-default-service:worker-1-a1b2c" is invalid: does not start with "byoh:host:"`),
+				denied(`common name is not a host identity: identity "tenant-a:worker-1-a1b2c" is invalid: does not start with "byoh:host:"`),
 			},
 			wantErr: false,
 		},
 		{
 			name: "common name with a bad suffix",
 			csr: func(t *testing.T) *certv1.CertificateSigningRequest {
-				return admissionCSR(t, admissionUsername, "byoh:host:dg-d-default-service:worker-1-A1B2C")
+				return admissionCSR(t, admissionUsername, "byoh:host:tenant-a:worker-1-A1B2C")
 			},
 			bkcs: []client.Object{admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID)},
 			wantConditions: []certv1.CertificateSigningRequestCondition{
-				denied(`common name is not a host identity: identity "byoh:host:dg-d-default-service:worker-1-A1B2C" is invalid: has an invalid suffix "A1B2C": want 5 characters in [a-z0-9]; has an invalid name "worker-1-A1B2C": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')`),
+				denied(`common name is not a host identity: identity "byoh:host:tenant-a:worker-1-A1B2C" is invalid: has an invalid suffix "A1B2C": want 5 characters in [a-z0-9]; has an invalid name "worker-1-A1B2C": a lowercase RFC 1123 subdomain must consist of lower case alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character (e.g. 'example.com', regex used for validation is '[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*')`),
 			},
 			wantErr: false,
 		},
@@ -588,9 +588,9 @@ func TestByoCSRPredicate(t *testing.T) {
 // records an approved CSR.
 func approvedBootstrapKubeconfig(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
 	bkc := admissionBootstrapKubeconfig(name, admissionNamespace, tokenID)
-	bkc.Status.CSRApproval = infrastructurev1beta1.CSRApproved
-	bkc.Status.ApprovedCSRName = csrName
-	bkc.Status.ApprovedCommonName = commonName
+	bkc.Status.CSR.Approval = infrastructurev1beta1.CSRApproved
+	bkc.Status.CSR.Name = csrName
+	bkc.Status.CSR.CommonName = commonName
 
 	return bkc
 }
@@ -599,7 +599,7 @@ func approvedBootstrapKubeconfig(name, tokenID, csrName, commonName string) *inf
 // a claimed CSR that is not approved yet.
 func claimedBootstrapKubeconfig(name, tokenID, csrName, commonName string) *infrastructurev1beta1.BootstrapKubeconfig {
 	bkc := approvedBootstrapKubeconfig(name, tokenID, csrName, commonName)
-	bkc.Status.CSRApproval = infrastructurev1beta1.CSRClaimed
+	bkc.Status.CSR.Approval = infrastructurev1beta1.CSRClaimed
 
 	return bkc
 }
@@ -610,8 +610,8 @@ func csrsWithClaims(csr *certv1.CertificateSigningRequest, objs []client.Object)
 	csrs := []runtime.Object{csr}
 	for _, obj := range objs {
 		bkc, ok := obj.(*infrastructurev1beta1.BootstrapKubeconfig)
-		if ok && bkc.Status.CSRApproval == infrastructurev1beta1.CSRClaimed && bkc.Status.ApprovedCSRName != csr.Name {
-			csrs = append(csrs, &certv1.CertificateSigningRequest{ObjectMeta: metav1.ObjectMeta{Name: bkc.Status.ApprovedCSRName}})
+		if ok && bkc.Status.CSR.Approval == infrastructurev1beta1.CSRClaimed && bkc.Status.CSR.Name != csr.Name {
+			csrs = append(csrs, &certv1.CertificateSigningRequest{ObjectMeta: metav1.ObjectMeta{Name: bkc.Status.CSR.Name}})
 		}
 	}
 
@@ -621,7 +621,7 @@ func csrsWithClaims(csr *certv1.CertificateSigningRequest, objs []client.Object)
 func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 	const (
 		otherCSRName  = "byoh-csr-worker-1-second"
-		newSuffixCN   = "byoh:host:dg-d-default-service:worker-1-xyz99"
+		newSuffixCN   = "byoh:host:tenant-a:worker-1-xyz99"
 		otherTokenID  = "fedcba"
 		otherTokenUsr = "system:bootstrap:fedcba"
 	)
@@ -646,9 +646,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -662,9 +664,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 				`so CSR "byoh-csr-worker-1-second" is denied`,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -678,9 +682,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 				`so CSR "byoh-csr-worker-1-second" is denied`,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRClaimed,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRClaimed,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -692,9 +698,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -708,9 +716,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 				`so CSR "byoh-csr-worker-1-second" is denied`,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -722,9 +732,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -735,16 +747,18 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			objects: []client.Object{
 				func() client.Object {
 					bkc := approvedBootstrapKubeconfig("worker-1-a1b2c", admissionTokenID, admissionCSRName, admissionIdentity)
-					bkc.Status.CSRApproval = infrastructurev1beta1.CSRNotApproved
+					bkc.Status.CSR.Approval = infrastructurev1beta1.CSRNotApproved
 					return bkc
 				}(),
 			},
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    otherCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       otherCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -756,20 +770,22 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 				admissionBootstrapKubeconfig("worker-1-a1b2c", admissionNamespace, admissionTokenID),
 				func() client.Object {
 					other := approvedBootstrapKubeconfig("worker-1-other", otherTokenID, otherCSRName, admissionIdentity)
-					other.Namespace = "dg-d-r1"
+					other.Namespace = "tenant-b"
 					return other
 				}(),
 				&infrastructurev1beta1.ByoHost{
-					ObjectMeta: metav1.ObjectMeta{Name: "worker-1-a1b2c", Namespace: "dg-d-r1"},
+					ObjectMeta: metav1.ObjectMeta{Name: "worker-1-a1b2c", Namespace: "tenant-b"},
 					Spec:       infrastructurev1beta1.ByoHostSpec{Identity: admissionIdentity},
 				},
 			},
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: admissionIdentity,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: admissionIdentity,
+				},
 			},
 		},
 		{
@@ -835,9 +851,11 @@ func TestByoAdmissionReconciler_Reconcile_OneCSRPerToken(t *testing.T) {
 			wantApproved: true,
 			wantStatus: infrastructurev1beta1.BootstrapKubeconfigStatus{
 				TokenID:            admissionTokenID,
-				CSRApproval:        infrastructurev1beta1.CSRApproved,
-				ApprovedCSRName:    admissionCSRName,
-				ApprovedCommonName: newSuffixCN,
+				CSR: infrastructurev1beta1.CSRStatus{
+					Approval:   infrastructurev1beta1.CSRApproved,
+					Name:       admissionCSRName,
+					CommonName: newSuffixCN,
+				},
 			},
 		},
 	}
@@ -887,9 +905,9 @@ func TestByoAdmissionReconciler_Reconcile_ConcurrentCSRs(t *testing.T) {
 				rival := &infrastructurev1beta1.BootstrapKubeconfig{}
 				err := cl.Get(ctx, client.ObjectKeyFromObject(obj), rival)
 				require.NoError(t, err)
-				rival.Status.CSRApproval = infrastructurev1beta1.CSRApproved
-				rival.Status.ApprovedCSRName = rivalCSRName
-				rival.Status.ApprovedCommonName = admissionIdentity
+				rival.Status.CSR.Approval = infrastructurev1beta1.CSRApproved
+				rival.Status.CSR.Name = rivalCSRName
+				rival.Status.CSR.CommonName = admissionIdentity
 				err = cl.Status().Update(ctx, rival)
 				require.NoError(t, err)
 			}
@@ -1037,7 +1055,7 @@ func TestByoAdmissionReconciler_Reconcile_ApprovalFailsAfterClaim(t *testing.T) 
 	assert.Equal(t, infrastructurev1beta1.CSRApproved, bootstrapKubeconfigApproval(t, cl))
 }
 
-// bootstrapKubeconfigApproval returns the CSRApproval of the BootstrapKubeconfig the tests create.
+// bootstrapKubeconfigApproval returns the CSR approval state of the BootstrapKubeconfig the tests create.
 func bootstrapKubeconfigApproval(t *testing.T, cl client.Client) infrastructurev1beta1.CSRApprovalState {
 	t.Helper()
 
@@ -1045,7 +1063,7 @@ func bootstrapKubeconfigApproval(t *testing.T, cl client.Client) infrastructurev
 	err := cl.Get(t.Context(), client.ObjectKey{Namespace: admissionNamespace, Name: "worker-1-a1b2c"}, bkc)
 	require.NoError(t, err)
 
-	return bkc.Status.CSRApproval
+	return bkc.Status.CSR.Approval
 }
 
 // TestByoAdmissionReconciler_Reconcile_ApprovedStatusWriteFails fails the write
@@ -1112,15 +1130,15 @@ func TestByoAdmissionReconciler_Reconcile_ClaimOfDeletedCSR(t *testing.T) {
 	got := &infrastructurev1beta1.BootstrapKubeconfig{}
 	err = cl.Get(t.Context(), client.ObjectKey{Namespace: admissionNamespace, Name: "worker-1-a1b2c"}, got)
 	require.NoError(t, err)
-	assert.Equal(t, infrastructurev1beta1.CSRApproved, got.Status.CSRApproval)
-	assert.Equal(t, csr.Name, got.Status.ApprovedCSRName)
+	assert.Equal(t, infrastructurev1beta1.CSRApproved, got.Status.CSR.Approval)
+	assert.Equal(t, csr.Name, got.Status.CSR.Name)
 }
 
 func TestByoAdmissionReconciler_Reconcile_CertificateLifetime(t *testing.T) {
 	approved := certv1.CertificateSigningRequestCondition{
 		Type:   certv1.CertificateApproved,
 		Status: corev1.ConditionTrue,
-		Reason: "Approved by ByoAdmission Controller",
+		Reason: "ApprovedByByoAdmissionController",
 	}
 	denied := func(message string) certv1.CertificateSigningRequestCondition {
 		return certv1.CertificateSigningRequestCondition{

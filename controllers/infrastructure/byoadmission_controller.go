@@ -69,6 +69,9 @@ const (
 	// unchecked value would let a token holder request system:masters.
 	hostCertificateOrganization = "byoh:hosts"
 
+	// approvedReason is the reason of the Approved condition this controller sets.
+	approvedReason = "ApprovedByByoAdmissionController"
+
 	// deniedReason is the reason of the Denied condition this controller sets.
 	deniedReason = "DeniedByByoAdmissionController"
 
@@ -187,7 +190,7 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		csr.Status.Conditions = append(csr.Status.Conditions, certv1.CertificateSigningRequestCondition{
 			Type:   certv1.CertificateApproved,
 			Status: corev1.ConditionTrue,
-			Reason: "Approved by ByoAdmission Controller",
+			Reason: approvedReason,
 		})
 
 		// Approve the CSR
@@ -198,20 +201,20 @@ func (r *ByoAdmissionReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 	}
 
-	if bkc == nil || bkc.Status.ApprovedCSRName != csr.Name {
+	if bkc == nil || bkc.Status.CSR.Name != csr.Name {
 		return ctrl.Result{}, nil
 	}
 
 	// The CSR is approved, so the claim of csr becomes an approval. A retry
 	// that finds an approved CSR with the claim still in place does the same.
-	if bkc.Status.CSRApproval == infrastructurev1beta1.CSRClaimed {
+	if bkc.Status.CSR.Approval == infrastructurev1beta1.CSRClaimed {
 		err = r.setApprovalState(ctx, bkc, infrastructurev1beta1.CSRApproved)
 		if err != nil {
 			return reconcile.Result{}, err
 		}
 	}
 
-	if bkc.Status.CSRApproval != infrastructurev1beta1.CSRApproved {
+	if bkc.Status.CSR.Approval != infrastructurev1beta1.CSRApproved {
 		return ctrl.Result{}, nil
 	}
 
@@ -266,11 +269,11 @@ func (r *ByoAdmissionReconciler) reviewCSR(ctx context.Context, csr *certv1.Cert
 	// stale resource version, so two CSRs of one token cannot both pass. When
 	// the status already names this CSR, an earlier reconcile wrote it and
 	// stopped before the approval.
-	state := bkc.Status.CSRApproval
-	holdsCSR := (state == infrastructurev1beta1.CSRClaimed || state == infrastructurev1beta1.CSRApproved) && bkc.Status.ApprovedCSRName == csr.Name
+	state := bkc.Status.CSR.Approval
+	holdsCSR := (state == infrastructurev1beta1.CSRClaimed || state == infrastructurev1beta1.CSRApproved) && bkc.Status.CSR.Name == csr.Name
 	if !holdsCSR {
-		bkc.Status.ApprovedCSRName = csr.Name
-		bkc.Status.ApprovedCommonName = commonName
+		bkc.Status.CSR.Name = csr.Name
+		bkc.Status.CSR.CommonName = commonName
 		err = r.setApprovalState(ctx, bkc, infrastructurev1beta1.CSRClaimed)
 		if err != nil {
 			return false, reconcile.Result{}, err
@@ -284,7 +287,7 @@ func (r *ByoAdmissionReconciler) reviewCSR(ctx context.Context, csr *certv1.Cert
 // claim would block the token and the common name for good, so it is released
 // first. A failed denial is retried and denies again.
 func (r *ByoAdmissionReconciler) denyCSR(ctx context.Context, csr *certv1.CertificateSigningRequest, bkc *infrastructurev1beta1.BootstrapKubeconfig, denial error) error {
-	if bkc != nil && bkc.Status.CSRApproval == infrastructurev1beta1.CSRClaimed && bkc.Status.ApprovedCSRName == csr.Name {
+	if bkc != nil && bkc.Status.CSR.Approval == infrastructurev1beta1.CSRClaimed && bkc.Status.CSR.Name == csr.Name {
 		err := r.setApprovalState(ctx, bkc, infrastructurev1beta1.CSRNotApproved)
 		if err != nil {
 			return err
@@ -370,14 +373,14 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 
 	// The token is reserved for another request when its status names one that
 	// still holds.
-	if bkc.Status.ApprovedCSRName != csr.Name {
-		held, holdsErr := r.holds(ctx, bkc)
+	if bkc.Status.CSR.Name != csr.Name {
+		held, holdsErr := r.holdsReservation(ctx, bkc)
 		if holdsErr != nil {
 			return "", holdsErr
 		}
 		if held {
 			return "", fmt.Errorf("token %q already has CSR %q claimed or approved, so CSR %q is denied",
-				bkc.Status.TokenID, bkc.Status.ApprovedCSRName, csr.Name)
+				bkc.Status.TokenID, bkc.Status.CSR.Name, csr.Name)
 		}
 	}
 
@@ -390,16 +393,16 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 	return commonName, nil
 }
 
-// holds reports whether bkc reserves its token and common name. An approved
-// state always does. A claim holds only while the CSR it names exists: a CSR
-// that was deleted before its approval would otherwise block the token and the
+// holdsReservation reports whether bkc reserves its token and common name. An
+// approved state always does. A claim holds only while the CSR it names exists:
+// a CSR deleted before its approval would otherwise block the token and the
 // common name for good. The CSR is read from the API server, not the cache.
-func (r *ByoAdmissionReconciler) holds(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig) (bool, error) {
-	switch bkc.Status.CSRApproval {
+func (r *ByoAdmissionReconciler) holdsReservation(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig) (bool, error) {
+	switch bkc.Status.CSR.Approval {
 	case infrastructurev1beta1.CSRApproved:
 		return true, nil
 	case infrastructurev1beta1.CSRClaimed:
-		_, err := r.ClientSet.CertificatesV1().CertificateSigningRequests().Get(ctx, bkc.Status.ApprovedCSRName, metav1.GetOptions{})
+		_, err := r.ClientSet.CertificatesV1().CertificateSigningRequests().Get(ctx, bkc.Status.CSR.Name, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			return false, nil
 		}
@@ -416,10 +419,10 @@ func (r *ByoAdmissionReconciler) holds(ctx context.Context, bkc *infrastructurev
 // setApprovalState writes state to the status of bkc. The write fails on a
 // stale resource version.
 func (r *ByoAdmissionReconciler) setApprovalState(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig, state infrastructurev1beta1.CSRApprovalState) error {
-	bkc.Status.CSRApproval = state
+	bkc.Status.CSR.Approval = state
 	err := r.Client.Status().Update(ctx, bkc)
 	if err != nil {
-		return fmt.Errorf("record state %s for CSR %q on BootstrapKubeconfig %q: %w", state, bkc.Status.ApprovedCSRName, bkc.Name, err)
+		return fmt.Errorf("record state %s for CSR %q on BootstrapKubeconfig %q: %w", state, bkc.Status.CSR.Name, bkc.Name, err)
 	}
 
 	return nil
@@ -466,11 +469,11 @@ func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, bkc *i
 
 	for i := range bkcs.Items {
 		other := &bkcs.Items[i]
-		if other.Name == bkc.Name || other.Status.ApprovedCommonName != commonName {
+		if other.Name == bkc.Name || other.Status.CSR.CommonName != commonName {
 			continue
 		}
 
-		held, holdErr := r.holds(ctx, other)
+		held, holdErr := r.holdsReservation(ctx, other)
 		if holdErr != nil {
 			return holdErr
 		}

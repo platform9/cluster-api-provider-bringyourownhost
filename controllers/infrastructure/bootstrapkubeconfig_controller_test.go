@@ -31,12 +31,12 @@ import (
 )
 
 const (
-	bkTestNamespace    = "dg-d-default-service"
+	bkTestNamespace    = "tenant-a"
 	bkTestName         = "host-a1b2c"
 	bkTestHostTemplate = "byoh.k8s.{customerFqdn}"
-	bkTestFQDN         = "dg-d.platform9.horse"
+	bkTestFQDN         = "du.example.com"
 	bkTestFQDNLabel    = "example.test/customer-fqdn"
-	bkTestServer       = "https://byoh.k8s.dg-d.platform9.horse:443"
+	bkTestServer       = "https://byoh.k8s.du.example.com:443"
 	bkTestRootCA       = "-----BEGIN CERTIFICATE-----\nroot\n-----END CERTIFICATE-----\n"
 	bkTestSpecCA       = "spec-ca-pem"
 	bkTestTokenID      = "abcdef"
@@ -203,7 +203,7 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 	}{
 		{
 			name:           "derive the URL and the server name from the customer namespace",
-			namespace:      "dg-d-default-service",
+			namespace:      "tenant-a",
 			objects:        []client.Object{newBKNamespace(bkTestNamespace, bkTestFQDN), newBKRootCA()},
 			wantServer:     bkTestServer,
 			wantServerName: "kubernetes.default",
@@ -211,10 +211,10 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 		},
 		{
 			name:      "labels of other namespaces are ignored",
-			namespace: "dg-d-default-service",
+			namespace: "tenant-a",
 			objects: []client.Object{
-				newBKNamespace("dg-d", "other.example.com"),
-				newBKNamespace("dg-d-default-admin", "admin.example.com"),
+				newBKNamespace("tenant-b", "other.example.com"),
+				newBKNamespace("tenant-c", "admin.example.com"),
 				newBKNamespace(bkTestNamespace, bkTestFQDN),
 				newBKRootCA(),
 			},
@@ -224,15 +224,15 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 		},
 		{
 			name:           "ID-based namespace",
-			namespace:      "dg-d-1a2b3c4d",
-			objects:        []client.Object{newBKNamespace("dg-d-1a2b3c4d", bkTestFQDN), newBKRootCA()},
+			namespace:      "tenant-a",
+			objects:        []client.Object{newBKNamespace("tenant-a", bkTestFQDN), newBKRootCA()},
 			wantServer:     bkTestServer,
 			wantServerName: "kubernetes.default",
 			wantCA:         bkTestRootCA,
 		},
 		{
 			name:         "override flag skips the derivation and sets no server name",
-			namespace:    "dg-d-default-service",
+			namespace:    "tenant-a",
 			apiServerURL: "https://override.example.com:6443",
 			objects:      []client.Object{newBKRootCA()},
 			wantServer:   "https://override.example.com:6443",
@@ -240,7 +240,7 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 		},
 		{
 			name:      "spec wins, needs no ConfigMap and sets no server name",
-			namespace: "dg-d-default-service",
+			namespace: "tenant-a",
 			spec: infrastructurev1beta1.BootstrapKubeconfigSpec{
 				APIServer:                "https://spec.example.com:6443",
 				CertificateAuthorityData: specCA,
@@ -251,7 +251,7 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 		},
 		{
 			name:      "spec CA wins over the cluster CA",
-			namespace: "dg-d-default-service",
+			namespace: "tenant-a",
 			spec: infrastructurev1beta1.BootstrapKubeconfigSpec{
 				CertificateAuthorityData: specCA,
 			},
@@ -262,7 +262,7 @@ func TestBootstrapKubeconfigReconciler_Endpoint(t *testing.T) {
 		},
 		{
 			name:      "CA from the cluster when the spec has none",
-			namespace: "dg-d-default-service",
+			namespace: "tenant-a",
 			spec: infrastructurev1beta1.BootstrapKubeconfigSpec{
 				APIServer: "https://spec.example.com:6443",
 			},
@@ -309,7 +309,7 @@ func TestBootstrapKubeconfigReconciler_EndpointFailure(t *testing.T) {
 		{
 			name:        "namespace does not exist",
 			objects:     []client.Object{newBKRootCA()},
-			wantMessage: `get namespace "dg-d-default-service"`,
+			wantMessage: `get namespace "tenant-a"`,
 		},
 		{
 			name: "namespace without the label",
@@ -317,7 +317,7 @@ func TestBootstrapKubeconfigReconciler_EndpointFailure(t *testing.T) {
 				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: bkTestNamespace}},
 				newBKRootCA(),
 			},
-			wantMessage: `namespace "dg-d-default-service" has no value for the label "example.test/customer-fqdn"`,
+			wantMessage: `namespace "tenant-a" has no value for the label "example.test/customer-fqdn"`,
 		},
 		{
 			name: "namespace with an empty label",
@@ -325,7 +325,7 @@ func TestBootstrapKubeconfigReconciler_EndpointFailure(t *testing.T) {
 				newBKNamespace(bkTestNamespace, ""),
 				newBKRootCA(),
 			},
-			wantMessage: `namespace "dg-d-default-service" has no value for the label "example.test/customer-fqdn"`,
+			wantMessage: `namespace "tenant-a" has no value for the label "example.test/customer-fqdn"`,
 		},
 		{
 			name: "label with a path",
@@ -333,7 +333,7 @@ func TestBootstrapKubeconfigReconciler_EndpointFailure(t *testing.T) {
 				newBKNamespace(bkTestNamespace, "evil.com/x"),
 				newBKRootCA(),
 			},
-			wantMessage: `namespace "dg-d-default-service" has an invalid value "evil.com/x" for the label "example.test/customer-fqdn"`,
+			wantMessage: `namespace "tenant-a" has an invalid value "evil.com/x" for the label "example.test/customer-fqdn"`,
 		},
 		{
 			name: "label with user info",
@@ -341,7 +341,7 @@ func TestBootstrapKubeconfigReconciler_EndpointFailure(t *testing.T) {
 				newBKNamespace(bkTestNamespace, "user@evil.com"),
 				newBKRootCA(),
 			},
-			wantMessage: `namespace "dg-d-default-service" has an invalid value "user@evil.com" for the label "example.test/customer-fqdn"`,
+			wantMessage: `namespace "tenant-a" has an invalid value "user@evil.com" for the label "example.test/customer-fqdn"`,
 		},
 		{
 			name:        "no cluster CA",
@@ -418,7 +418,7 @@ func TestBootstrapKubeconfigReconciler_FreshObject(t *testing.T) {
 	// only place the kubeconfig is written.
 	wantStatus := infrastructurev1beta1.BootstrapKubeconfigStatus{
 		TokenID:             tokenID,
-		CSRApproval:         infrastructurev1beta1.CSRNotApproved,
+		CSR:                 infrastructurev1beta1.CSRStatus{Approval: infrastructurev1beta1.CSRNotApproved},
 		CredentialSecretRef: bkTestName + "-cred",
 		TokenExpiresAt:      got.Status.TokenExpiresAt,
 	}
@@ -490,7 +490,7 @@ func TestBootstrapKubeconfigReconciler_TokenIDRecordedFirst(t *testing.T) {
 
 	got := h.getObject(t)
 	assert.NotEmpty(t, got.Status.TokenID)
-	assert.Equal(t, infrastructurev1beta1.CSRNotApproved, got.Status.CSRApproval)
+	assert.Equal(t, infrastructurev1beta1.CSRNotApproved, got.Status.CSR.Approval)
 	assert.Empty(t, got.Status.CredentialSecretRef)
 	assert.Empty(t, h.tokenSecrets(t))
 }
