@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	v1 "k8s.io/api/admission/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -22,7 +23,7 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
-//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=byohosts,verbs=create;update;delete,versions=v1beta1,name=vbyohost.kb.io,admissionReviewVersions={v1,v1beta1}
+//+kubebuilder:webhook:path=/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost,mutating=false,failurePolicy=fail,sideEffects=None,groups=infrastructure.cluster.x-k8s.io,resources=byohosts;byohosts/status,verbs=create;update;delete,versions=v1beta1,name=vbyohost.kb.io,admissionReviewVersions={v1,v1beta1}
 
 // +k8s:deepcopy-gen=false
 // ByoHostValidator validates ByoHosts
@@ -41,6 +42,11 @@ const (
 	// podNamespaceEnv names the environment variable that holds the namespace the
 	// manager runs in.
 	podNamespaceEnv = "POD_NAMESPACE"
+
+	// Paths of the Secret references in a ByoHost spec, as the webhook reports them.
+	bootstrapRefPath      = "spec.bootstrapSecret"
+	installationRefPath   = "spec.installationSecret"
+	uninstallationRefPath = "spec.uninstallationSecret"
 )
 
 // managerServiceAccounts returns the usernames of the manager: the two fixed
@@ -94,13 +100,14 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	if _, ok := managerServiceAccounts()[userName]; ok {
 		return admission.Allowed("")
 	}
-	if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
-		return admission.Allowed("")
-	}
 
 	// A host certificate never takes the paths below: its tail could look like
-	// an email address.
+	// an email address, and its group membership must not widen what it may do.
 	if !identity.HasPrefix(userName) {
+		if slices.Contains(req.UserInfo.Groups, clusterAdminGroup) {
+			return admission.Allowed("")
+		}
+
 		// allow users with email-like usernames
 		if emailLikeUserRegex.MatchString(userName) {
 			return admission.Allowed("")
@@ -134,6 +141,18 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 		if hostIdentity.ByoHostName() != byoHost.Name {
 			return admission.Denied(fmt.Sprintf("%s cannot create resource %s", userName, byoHost.Name))
 		}
+
+		// The manager reads and deletes the Secrets these name, so a host must
+		// not choose them.
+		if path, set := secretReferenceSet(&ByoHostSpec{}, &byoHost.Spec); set {
+			return admission.Denied(fmt.Sprintf("%s cannot set %s on create of resource %s", userName, path, byoHost.Name))
+		}
+
+		// The manager picks the host of a ByoMachine by this label, so a host
+		// must not set it.
+		if _, ok := byoHost.Labels[AttachedByoMachineLabel]; ok {
+			return admission.Denied(fmt.Sprintf("%s cannot set label %s on create of resource %s", userName, AttachedByoMachineLabel, byoHost.Name))
+		}
 	case v1.Update:
 		// The requester controls the new object, so authorize against the
 		// identity stored on the existing host instead.
@@ -145,9 +164,56 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 		if oldHost.Spec.Identity != userName {
 			return admission.Denied(fmt.Sprintf("%s cannot update resource %s", userName, byoHost.Name))
 		}
+
+		if path, set := secretReferenceSet(&oldHost.Spec, &byoHost.Spec); set {
+			return admission.Denied(fmt.Sprintf("%s cannot change %s of resource %s", userName, path, byoHost.Name))
+		}
+
+		if attachedMachineLabelSet(oldHost.Labels, byoHost.Labels) {
+			return admission.Denied(fmt.Sprintf("%s cannot change label %s of resource %s", userName, AttachedByoMachineLabel, byoHost.Name))
+		}
 	}
 
 	return admission.Allowed("")
+}
+
+// secretReferenceSet returns the path of the first Secret reference that
+// newSpec sets to a value other than the one in oldSpec, and whether there is
+// one. Clearing a reference is not a change, because the agent clears them
+// itself. An empty oldSpec makes every reference set in newSpec a change.
+func secretReferenceSet(oldSpec, newSpec *ByoHostSpec) (path string, set bool) {
+	switch {
+	case secretReferenceChanged(oldSpec.BootstrapSecret, newSpec.BootstrapSecret):
+		return bootstrapRefPath, true
+	case secretReferenceChanged(oldSpec.InstallationSecret, newSpec.InstallationSecret):
+		return installationRefPath, true
+	case secretReferenceChanged(oldSpec.UninstallationSecret, newSpec.UninstallationSecret):
+		return uninstallationRefPath, true
+	}
+
+	return "", false
+}
+
+// attachedMachineLabelSet reports whether newLabels sets the attached machine
+// label to a value other than the one in oldLabels. Removing the label is not
+// a change, because the agent removes it when it cleans up the host.
+func attachedMachineLabelSet(oldLabels, newLabels map[string]string) bool {
+	newValue, ok := newLabels[AttachedByoMachineLabel]
+	if !ok {
+		return false
+	}
+
+	oldValue, oldOK := oldLabels[AttachedByoMachineLabel]
+
+	return !oldOK || oldValue != newValue
+}
+
+func secretReferenceChanged(oldRef, newRef *corev1.ObjectReference) bool {
+	if newRef == nil {
+		return false
+	}
+
+	return oldRef == nil || *oldRef != *newRef
 }
 
 // isByohServiceAccountIn reports whether userName is the "byoh" ServiceAccount
