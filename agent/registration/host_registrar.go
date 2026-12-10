@@ -41,6 +41,12 @@ type HostInfo struct {
 	// ByoHostName is the name of the host's ByoHost. Cloud-init bootstrap data
 	// reads it as .ByoHostName.
 	ByoHostName string
+	// ipv6DefaultInterface is the interface holding the IPv6 default route,
+	// found with DefaultNetworkInterfaceName. Empty if the host has none.
+	ipv6DefaultInterface string
+	// nodeIPs are picked at registration from the reported network status,
+	// and nil before that. Bootstrap data reads them as .NodeIPv4 and .NodeIPv6.
+	nodeIPs *nodeIPs
 }
 
 // HostRegistrar used to register a host.
@@ -100,6 +106,11 @@ func (hr *HostRegistrar) UpdateHost(ctx context.Context, byoHost *infrastructure
 	}
 
 	byoHost.Status.Network = hr.GetNetworkStatus()
+	hr.ByoHostInfo.nodeIPs = &nodeIPs{
+		v4: selectIPv4(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName),
+		v6: selectIPv6(byoHost.Status.Network, hr.ByoHostInfo.DefaultNetworkInterfaceName, hr.ByoHostInfo.ipv6DefaultInterface),
+	}
+	klog.Infof("Node IPs: IPv4 %s, IPv6 %s", hr.ByoHostInfo.nodeIPs.v4, hr.ByoHostInfo.nodeIPs.v6)
 
 	klog.Info("Attach Host Platform details")
 	if byoHost.Status.HostDetails, err = hr.getHostInfo(); err != nil {
@@ -131,20 +142,68 @@ func GetOSFamily(lookPath func(string) (string, error)) string {
 	return ""
 }
 
-// GetNetworkStatus returns the network interface(s) status for the host
-func (hr *HostRegistrar) GetNetworkStatus() []infrastructurev1beta1.NetworkStatus {
-	Network := make([]infrastructurev1beta1.NetworkStatus, 0)
+// netInterface decouples GetNetworkStatus from net.Interface so tests can
+// supply fake interfaces without a real OS routing table.
+type netInterface struct {
+	Name    string
+	Flags   net.Flags
+	MACAddr string
+	Addrs   []net.Addr
+}
 
-	defaultIP, err := gateway.DiscoverInterface()
-	if err != nil {
-		return Network
-	}
-
+func systemInterfaces() ([]netInterface, error) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
+		return nil, err
+	}
+	result := make([]netInterface, 0, len(ifaces))
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		result = append(result, netInterface{
+			Name:    iface.Name,
+			Flags:   iface.Flags,
+			MACAddr: iface.HardwareAddr.String(),
+			Addrs:   addrs,
+		})
+	}
+	return result, nil
+}
+
+// GetNetworkStatus returns the network interface(s) status for the host
+func (hr *HostRegistrar) GetNetworkStatus() []infrastructurev1beta1.NetworkStatus {
+	return hr.getNetworkStatus(gateway.DiscoverInterface, gateway.DiscoverInterfaceIPv6, systemInterfaces)
+}
+
+func (hr *HostRegistrar) getNetworkStatus(
+	discoverIPv4 func() (net.IP, error),
+	discoverIPv6 func() (net.IP, error),
+	interfaces func() ([]netInterface, error),
+) []infrastructurev1beta1.NetworkStatus {
+
+	Network := make([]infrastructurev1beta1.NetworkStatus, 0)
+
+	var ipv4Default, ipv6Default net.IP
+	if ip, err := discoverIPv4(); err == nil {
+		ipv4Default = ip
+	}
+	if ip, err := discoverIPv6(); err == nil {
+		ipv6Default = ip
+	}
+
+	ifaces, err := interfaces()
+	if err != nil {
 		return Network
 	}
 
+	// Both default-route interfaces are marked IsDefault, but
+	// DefaultNetworkInterfaceName stays the IPv4 one: reset removes the
+	// control-plane VIP from it, and templates use it as kube-vip's interface.
+	// The IPv6 one is used only on a host with no IPv4 default route. It is
+	// also kept as ipv6DefaultInterface, the only interface .NodeIPv6 reads.
+	var ipv4DefaultName, ipv6DefaultName string
 	for _, iface := range ifaces {
 		netStatus := infrastructurev1beta1.NetworkStatus{}
 
@@ -152,14 +211,9 @@ func (hr *HostRegistrar) GetNetworkStatus() []infrastructurev1beta1.NetworkStatu
 			netStatus.Connected = true
 		}
 
-		netStatus.MACAddr = iface.HardwareAddr.String()
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-
+		netStatus.MACAddr = iface.MACAddr
 		netStatus.NetworkInterfaceName = iface.Name
-		for _, addr := range addrs {
+		for _, addr := range iface.Addrs {
 			var ip net.IP
 			switch v := addr.(type) {
 			case *net.IPNet:
@@ -167,14 +221,31 @@ func (hr *HostRegistrar) GetNetworkStatus() []infrastructurev1beta1.NetworkStatu
 			case *net.IPAddr:
 				ip = v.IP
 			}
-			if ip.String() == defaultIP.String() {
+			switch {
+			case ip == nil:
+			case ip.Equal(ipv4Default):
 				netStatus.IsDefault = true
-				hr.ByoHostInfo.DefaultNetworkInterfaceName = netStatus.NetworkInterfaceName
+				ipv4DefaultName = iface.Name
+			case ip.Equal(ipv6Default):
+				netStatus.IsDefault = true
+				ipv6DefaultName = iface.Name
 			}
 			netStatus.IPAddrs = append(netStatus.IPAddrs, addr.String())
 		}
 		Network = append(Network, netStatus)
 	}
+
+	// DefaultNetworkInterfaceName is used to remove VIP from that interface during the host cleanup.
+	// It is set to ipv4 default route interface if exists, otherwise, both DefaultNetworkInterfaceName and
+	// ipv6DefaultInterface is set to the ipv6 default route interface.
+	// DefaultNetworkInterfaceName here may drift with where the VIP is actually bounded ( KAAP-2780 )
+	switch {
+	case ipv4DefaultName != "":
+		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv4DefaultName
+	case ipv6DefaultName != "":
+		hr.ByoHostInfo.DefaultNetworkInterfaceName = ipv6DefaultName
+	}
+	hr.ByoHostInfo.ipv6DefaultInterface = ipv6DefaultName
 	return Network
 }
 

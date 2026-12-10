@@ -40,6 +40,25 @@ type Files struct {
 	Append      bool   `json:"append,omitempty"`
 }
 
+// TemplateError is a failure to render the bootstrap file at Path from the
+// host's details. Err is the error text/template returned. When a method the
+// template calls fails, such as .NodeIPv6 on a host with no IPv6 node address,
+// Err wraps that method's error, and errors.As finds it. Path and that wrapped
+// error are what the reconciler shows on the ByoHost; text/template's own
+// message stays in the agent log, as it can quote the file's content.
+type TemplateError struct {
+	Path string
+	Err  error
+}
+
+func (e *TemplateError) Error() string {
+	return fmt.Sprintf("error parse template content for %s: %v", e.Path, e.Err)
+}
+
+func (e *TemplateError) Unwrap() error {
+	return e.Err
+}
+
 // Execute performs the following operations on the bootstrap script
 //   - parse the script to get the cloudinit data
 //   - execute the write_files directive
@@ -65,7 +84,7 @@ func (se ScriptExecutor) Execute(ctx context.Context, bootstrapScript string) er
 
 		cloudInitData.FilesToWrite[i].Content, err = se.ParseTemplateExecutor.ParseTemplate(cloudInitData.FilesToWrite[i].Content)
 		if err != nil {
-			return errors.Wrap(err, fmt.Sprintf("error parse template content for %s", cloudInitData.FilesToWrite[i].Path))
+			return &TemplateError{Path: cloudInitData.FilesToWrite[i].Path, Err: err}
 		}
 
 		err = se.WriteFilesExecutor.WriteToFile(&cloudInitData.FilesToWrite[i])
