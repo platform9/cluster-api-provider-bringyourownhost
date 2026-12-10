@@ -200,7 +200,7 @@ func boundHostSecretNames(ctx context.Context, namespace string, byoHost *infras
 }
 
 // assertHostReadsOnly checks, with the certificate of the agent in containerID, that the API server lets it get the Secrets in
-// wantNames.
+// wantNames, and denies it a Secret outside wantNames and the list verb on Secrets.
 func assertHostReadsOnly(ctx context.Context, dockerClient *client.Client, containerID, namespace string, byoHost *infrastructurev1beta1.ByoHost, wantNames []string) {
 	intervals := e2eConfig.GetIntervals("", "wait-controllers")
 
@@ -213,9 +213,9 @@ func assertHostReadsOnly(ctx context.Context, dockerClient *client.Client, conta
 	Expect(err).NotTo(HaveOccurred())
 	host := clients.Kube
 
-	getSecret := func(name string) *authorizationv1.ResourceAttributes {
+	secretRule := func(verb, name string) *authorizationv1.ResourceAttributes {
 		return &authorizationv1.ResourceAttributes{
-			Verb:      "get",
+			Verb:      verb,
 			Resource:  "secrets",
 			Namespace: namespace,
 			Name:      name,
@@ -224,7 +224,17 @@ func assertHostReadsOnly(ctx context.Context, dockerClient *client.Client, conta
 
 	for _, name := range wantNames {
 		Eventually(func() (bool, error) {
-			return hostAllowed(ctx, host, getSecret(name))
+			return hostAllowed(ctx, host, secretRule("get", name))
 		}, intervals...).Should(BeTrue(), "ByoHost %s must be allowed to get Secret %s", byoHost.Name, name)
+	}
+
+	denied := []*authorizationv1.ResourceAttributes{
+		secretRule("get", "unlisted-"+byoHost.Name),
+		secretRule("list", ""),
+	}
+	for _, attrs := range denied {
+		allowed, err := hostAllowed(ctx, host, attrs)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(allowed).To(BeFalse(), "ByoHost %s must be denied to %s Secret %q", byoHost.Name, attrs.Verb, attrs.Name)
 	}
 }
