@@ -33,7 +33,7 @@ const (
 	// TenantLabel is the label the manager sets on the objects it creates for
 	// one host. Its value is the tenant namespace, so the objects of every
 	// host of a tenant can be selected by it.
-	TenantLabel = "byoh.platform9.io/tenant"
+	TenantLabel = "byoh.infrastructure.cluster.x-k8s.io/tenant"
 
 	// SuffixLength is the length of the random suffix that makes each issued
 	// certificate a distinct identity.
