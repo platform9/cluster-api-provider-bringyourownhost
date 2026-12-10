@@ -38,6 +38,8 @@ const (
 	// credentialTokenLifetimeTolerance is how far the recorded token lifetime may exceed the configured one.
 	// The creation time has second precision and the controller reconciles after the object is created.
 	credentialTokenLifetimeTolerance = 5 * time.Second
+	// maxLifetime is the certificate lifetime in seconds these specs request: one year, the default cap of the approver.
+	maxLifetime int32 = 86400 * 365
 )
 
 var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", func() {
@@ -170,7 +172,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 		otherTenant := own
 		otherTenant.TenantNamespace = "other-" + namespace.Name
 
-		lifetime := ptr.To(int32(86400 * 365))
+		lifetime := ptr.To(maxLifetime)
 		ownOrganization := identity.Organization(namespace.Name)
 		ownCSR := createCSR(own, ownOrganization, lifetime)
 		otherHostCSR := createCSR(otherHost, ownOrganization, lifetime)
@@ -240,7 +242,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 		It("Should deny a request whose Organizations are not exactly the hosts group and the own tenant group", func() {
 			otherTenantGroup := []string{identity.HostsGroup, identity.TenantGroupPrefix + "other-" + namespace.Name}
 			extraGroup := []string{identity.HostsGroup, identity.TenantGroupPrefix + namespace.Name, "byoh:extra-probe"}
-			lifetime := ptr.To(int32(86400 * 365))
+			lifetime := ptr.To(maxLifetime)
 
 			otherTenantGroupCSR := createCSR(own, otherTenantGroup, lifetime)
 			extraGroupCSR := createCSR(newOwnIdentity(), extraGroup, lifetime)
@@ -255,7 +257,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 		})
 
 		It("Should approve one request per token", func() {
-			lifetime := ptr.To(int32(86400 * 365))
+			lifetime := ptr.To(maxLifetime)
 			organization := identity.Organization(namespace.Name)
 
 			firstCSR := createCSR(own, organization, lifetime)
@@ -268,7 +270,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 
 		It("Should keep the credential Secret after a denied request and delete it after the approval", func() {
 			credentialSecretKey := types.NamespacedName{Namespace: namespace.Name, Name: issued.Name + "-cred"}
-			lifetime := ptr.To(int32(86400 * 365))
+			lifetime := ptr.To(maxLifetime)
 			otherHost := own
 			otherHost.NormalizedHostName = "other-" + issued.Spec.HostName
 
@@ -288,7 +290,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 
 		It("Should ignore a request for a signer the approver does not handle", func() {
 			specStart := metav1.Now()
-			lifetime := ptr.To(int32(86400 * 365))
+			lifetime := ptr.To(maxLifetime)
 
 			foreignCSR := newCSR(own, identity.Organization(namespace.Name), lifetime)
 			foreignCSR.Spec.SignerName = certv1.KubeAPIServerClientKubeletSignerName
