@@ -38,12 +38,12 @@ var (
 // HostInfo contains information about the host.
 type HostInfo struct {
 	DefaultNetworkInterfaceName string
-	// ipv6DefaultInterface is the interface holding the IPv6 default route,
-	// found with DefaultNetworkInterfaceName. Empty if the host has none.
-	ipv6DefaultInterface string
 	// ByoHostName is the name of the host's ByoHost. Cloud-init bootstrap data
 	// reads it as .ByoHostName.
 	ByoHostName string
+	// ipv6DefaultInterface is the interface holding the IPv6 default route,
+	// found with DefaultNetworkInterfaceName. Empty if the host has none.
+	ipv6DefaultInterface string
 	// nodeIPs are picked at registration from the reported network status,
 	// and nil before that. Bootstrap data reads them as .NodeIPv4 and .NodeIPv6.
 	nodeIPs *nodeIPs

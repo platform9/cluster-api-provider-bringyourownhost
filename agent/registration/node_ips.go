@@ -110,13 +110,13 @@ func selectIPv6(network []infrastructurev1beta1.NetworkStatus, defaultInterface,
 	iface, where := ipv6DefaultInterface, "IPv6 default-route interface "+ipv6DefaultInterface
 
 	// If no ipv6DefaultInterface, then fallback to the defaultInterface, which will only be the ipv4 default-route.
-	// This function may return error eventually if defaultInterface has no Ipv6 addr or more than one.
+	// This function may return error eventually if defaultInterface has no IPv6 addr or more than one.
 	if iface == "" {
 		iface = defaultInterface
 		where = "IPv4 default-route interface " + defaultInterface + " (the host has no IPv6 default route)"
 	}
 
-	// both defaultInterface anf ipv6DefaultInterface are empty, getNetowrkStatus() couldn't get either.
+	// both defaultInterface and ipv6DefaultInterface are empty, getNetworkStatus() couldn't get either.
 	if iface == "" {
 		return nodeIP{err: errors.New("no IPv6 node address: the host has no default route")}
 	}
