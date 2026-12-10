@@ -285,7 +285,7 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 				return binding
 			}(),
 		} {
-			Expect(labeled.GetLabels()).To(HaveKeyWithValue("byoh.platform9.io/tenant", namespace.Name))
+			Expect(labeled.GetLabels()).To(HaveKeyWithValue("byoh.infrastructure.cluster.x-k8s.io/tenant", namespace.Name))
 		}
 
 		byoHost := createByoHost(host)
