@@ -64,6 +64,13 @@ const (
 var (
 	// servers holds one running API server per RBAC source.
 	servers = map[rbacSource]*apiServer{}
+
+	// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
+	// source. The chart adds the byoh- prefix that kustomize adds on deploy.
+	reissuerRoleNames = map[rbacSource]string{
+		sourceKustomize: "identity-reissuer",
+		sourceHelm:      "byoh-identity-reissuer",
+	}
 )
 
 func TestMain(m *testing.M) {
@@ -90,15 +97,6 @@ func run(m *testing.M) int {
 	}
 	return m.Run()
 }
-
-var (
-	// reissuerRoleNames is the name of the identity reissuer ClusterRole in each
-	// source. The chart adds the byoh- prefix that kustomize adds on deploy.
-	reissuerRoleNames = map[Source]string{
-		SourceKustomize: "identity-reissuer",
-		SourceHelm:      "byoh-identity-reissuer",
-	}
-)
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
 // later change that tightens the RBAC must keep every row allowed.
@@ -495,48 +493,48 @@ func TestRBAC_ReissueGate(t *testing.T) {
 			name:      "user bound to the reissuer role in the namespace",
 			user:      reissuePermittedUser,
 			groups:    []string{"system:authenticated"},
-			namespace: TenantA,
+			namespace: tenantA,
 			wantAllow: true,
 		},
 		{
 			name:      "user bound to the reissuer role in another namespace",
 			user:      reissuePermittedUser,
 			groups:    []string{"system:authenticated"},
-			namespace: TenantB,
+			namespace: tenantB,
 			wantAllow: false,
 		},
 		{
 			name:      "user without the reissuer role",
 			user:      "tenant-a-writer",
 			groups:    []string{"system:authenticated"},
-			namespace: TenantA,
+			namespace: tenantA,
 			wantAllow: false,
 		},
 		{
 			name:      "bootstrap token",
-			user:      BootstrapSubject.User,
-			groups:    BootstrapSubject.Groups,
-			namespace: TenantA,
+			user:      bootstrapSubject.user,
+			groups:    bootstrapSubject.groups,
+			namespace: tenantA,
 			wantAllow: false,
 		},
 		{
 			name:      "host certificate",
-			user:      HostSubject.User,
-			groups:    HostSubject.Groups,
-			namespace: TenantA,
+			user:      hostSubject.user,
+			groups:    hostSubject.groups,
+			namespace: tenantA,
 			wantAllow: false,
 		},
 	}
 
-	for _, source := range Sources {
-		h := harnesses[source]
-		clients, err := kubernetes.NewForConfig(h.AdminConfig())
+	for _, source := range sources {
+		srv := servers[source]
+		clients, err := kubernetes.NewForConfig(srv.adminConfig())
 		require.NoError(t, err)
 
 		binding := &rbacv1.RoleBinding{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "reissuer",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 			Subjects: []rbacv1.Subject{
 				{
@@ -551,7 +549,7 @@ func TestRBAC_ReissueGate(t *testing.T) {
 				Name:     reissuerRoleNames[source],
 			},
 		}
-		_, err = clients.RbacV1().RoleBindings(TenantA).Create(t.Context(), binding, metav1.CreateOptions{})
+		_, err = clients.RbacV1().RoleBindings(tenantA).Create(t.Context(), binding, metav1.CreateOptions{})
 		require.NoError(t, err)
 
 		validator := &infrastructurev1beta1.BootstrapKubeconfigValidator{
@@ -576,7 +574,7 @@ func TestRBAC_ReissueGate(t *testing.T) {
 		}
 
 		require.Eventually(t, func() bool {
-			return stamp(reissuePermittedUser, []string{"system:authenticated"}, TenantA) == nil
+			return stamp(reissuePermittedUser, []string{"system:authenticated"}, tenantA) == nil
 		}, 10*time.Second, 100*time.Millisecond, "authorizer did not see the RoleBinding in %s", source)
 
 		for _, tc := range testCases {
@@ -597,10 +595,10 @@ func TestRBAC_ReissueGate(t *testing.T) {
 // TestRBAC_ReissuerRoleHasNoBinding checks that the manager does not bind the
 // reissuer role to anyone. A tenant gets it through its own RoleBinding.
 func TestRBAC_ReissuerRoleHasNoBinding(t *testing.T) {
-	for _, source := range Sources {
+	for _, source := range sources {
 		t.Run(string(source), func(t *testing.T) {
-			h := harnesses[source]
-			clients, err := kubernetes.NewForConfig(h.AdminConfig())
+			srv := servers[source]
+			clients, err := kubernetes.NewForConfig(srv.adminConfig())
 			require.NoError(t, err)
 
 			_, err = clients.RbacV1().ClusterRoles().Get(t.Context(), reissuerRoleNames[source], metav1.GetOptions{})
