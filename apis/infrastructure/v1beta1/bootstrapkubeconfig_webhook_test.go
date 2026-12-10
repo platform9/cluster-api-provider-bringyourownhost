@@ -29,9 +29,7 @@ const (
 	// statusSubResource is the subresource name of a status write in an
 	// admission request.
 	statusSubResource = "status"
-)
 
-const (
 	// bootstrapKubeconfigsResource is the resource name RBAC rules use for
 	// BootstrapKubeconfigs.
 	bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
