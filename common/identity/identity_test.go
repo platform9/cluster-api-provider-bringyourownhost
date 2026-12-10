@@ -408,8 +408,8 @@ func TestOrganization(t *testing.T) {
 	}{
 		{
 			name:            "tenant namespace with dashes",
-			tenantNamespace: "dg-d-default-service",
-			want:            []string{"byoh:hosts", "byoh:hosts:dg-d-default-service"},
+			tenantNamespace: "tenant-a",
+			want:            []string{"byoh:hosts", "byoh:hosts:tenant-a"},
 		},
 		{
 			name:            "short tenant namespace",
