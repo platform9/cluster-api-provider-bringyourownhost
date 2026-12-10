@@ -25,8 +25,8 @@ const (
 )
 
 var (
-	// harnesses holds one running API server per RBAC source.
-	harnesses = map[Source]*Harness{}
+	// servers holds one running API server per RBAC source.
+	servers = map[rbacSource]*apiServer{}
 )
 
 func TestMain(m *testing.M) {
@@ -35,21 +35,21 @@ func TestMain(m *testing.M) {
 
 func run(m *testing.M) int {
 	defer func() {
-		for source, h := range harnesses {
-			err := h.Stop()
+		for source, srv := range servers {
+			err := srv.stop()
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "stop harness for %s: %v\n", source, err)
+				fmt.Fprintf(os.Stderr, "stop API server for %s: %v\n", source, err)
 			}
 		}
 	}()
 
-	for _, source := range Sources {
-		h, err := Start(context.Background(), source)
+	for _, source := range sources {
+		srv, err := startAPIServer(context.Background(), source)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "start harness for %s: %v\n", source, err)
+			fmt.Fprintf(os.Stderr, "start API server for %s: %v\n", source, err)
 			return 1
 		}
-		harnesses[source] = h
+		servers[source] = srv
 	}
 	return m.Run()
 }
@@ -77,7 +77,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:      "create",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 				Name:      ownHost,
 			},
 		},
@@ -87,7 +87,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:      "get",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 				Name:      ownHost,
 			},
 		},
@@ -97,7 +97,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:          "list",
 				Group:         byohGroup,
 				Resource:      "byohosts",
-				Namespace:     TenantA,
+				Namespace:     tenantA,
 				Name:          ownHost,
 				FieldSelector: ownHostSelector,
 			},
@@ -108,7 +108,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:          "watch",
 				Group:         byohGroup,
 				Resource:      "byohosts",
-				Namespace:     TenantA,
+				Namespace:     tenantA,
 				Name:          ownHost,
 				FieldSelector: ownHostSelector,
 			},
@@ -119,7 +119,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:      "update",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 				Name:      ownHost,
 			},
 		},
@@ -129,7 +129,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:      "patch",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 				Name:      ownHost,
 			},
 		},
@@ -139,7 +139,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Verb:      "delete",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 				Name:      ownHost,
 			},
 		},
@@ -150,7 +150,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Group:       byohGroup,
 				Resource:    "byohosts",
 				Subresource: "status",
-				Namespace:   TenantA,
+				Namespace:   tenantA,
 				Name:        ownHost,
 			},
 		},
@@ -161,7 +161,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Group:       byohGroup,
 				Resource:    "byohosts",
 				Subresource: "status",
-				Namespace:   TenantA,
+				Namespace:   tenantA,
 				Name:        ownHost,
 			},
 		},
@@ -170,7 +170,7 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 			attrs: authv1.ResourceAttributes{
 				Verb:      "create",
 				Resource:  "events",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 		},
 		{
@@ -178,16 +178,16 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 			attrs: authv1.ResourceAttributes{
 				Verb:      "patch",
 				Resource:  "events",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 		},
 	}
 
-	for _, source := range Sources {
-		h := harnesses[source]
+	for _, source := range sources {
+		srv := servers[source]
 		for _, tc := range testCases {
 			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
-				got, err := h.Allowed(t.Context(), HostSubject, &tc.attrs)
+				got, err := srv.allowed(t.Context(), hostSubject, &tc.attrs)
 				require.NoError(t, err)
 				assert.True(t, got)
 			})
@@ -290,7 +290,7 @@ func TestRBAC_BootstrapAccess(t *testing.T) {
 			attrs: authv1.ResourceAttributes{
 				Verb:      "get",
 				Resource:  "secrets",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 			wantAllow: false,
 		},
@@ -300,7 +300,7 @@ func TestRBAC_BootstrapAccess(t *testing.T) {
 				Verb:      "create",
 				Group:     byohGroup,
 				Resource:  "bootstrapkubeconfigs",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 			wantAllow: false,
 		},
@@ -310,17 +310,17 @@ func TestRBAC_BootstrapAccess(t *testing.T) {
 				Verb:      "list",
 				Group:     byohGroup,
 				Resource:  "byohosts",
-				Namespace: TenantA,
+				Namespace: tenantA,
 			},
 			wantAllow: false,
 		},
 	}
 
-	for _, source := range Sources {
-		h := harnesses[source]
+	for _, source := range sources {
+		srv := servers[source]
 		for _, tc := range testCases {
 			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
-				got, err := h.Allowed(t.Context(), BootstrapSubject, &tc.attrs)
+				got, err := srv.allowed(t.Context(), bootstrapSubject, &tc.attrs)
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantAllow, got)
 			})
@@ -328,7 +328,7 @@ func TestRBAC_BootstrapAccess(t *testing.T) {
 	}
 }
 
-func TestHarness_Apply(t *testing.T) {
+func TestAPIServer_Apply(t *testing.T) {
 	testCases := []struct {
 		name string
 		doc  string
@@ -345,27 +345,27 @@ func TestHarness_Apply(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &Harness{
+			srv := &apiServer{
 				clients: fake.NewSimpleClientset(),
 			}
-			err := h.apply(t.Context(), []byte(tc.doc))
+			err := srv.apply(t.Context(), []byte(tc.doc))
 			require.Error(t, err)
 		})
 	}
 
 	t.Run("valid ClusterRole", func(t *testing.T) {
-		h := &Harness{
+		srv := &apiServer{
 			clients: fake.NewSimpleClientset(),
 		}
-		err := h.apply(t.Context(), []byte("apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: r\n"))
+		err := srv.apply(t.Context(), []byte("apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: r\n"))
 		require.NoError(t, err)
 
-		_, err = h.clients.RbacV1().ClusterRoles().Get(t.Context(), "r", metav1.GetOptions{})
+		_, err = srv.clients.RbacV1().ClusterRoles().Get(t.Context(), "r", metav1.GetOptions{})
 		require.NoError(t, err)
 	})
 }
 
-func TestHarness_Allowed(t *testing.T) {
+func TestAPIServer_Allowed(t *testing.T) {
 	createCSR := authv1.ResourceAttributes{
 		Verb:     "create",
 		Group:    "certificates.k8s.io",
@@ -374,49 +374,49 @@ func TestHarness_Allowed(t *testing.T) {
 	getSecret := authv1.ResourceAttributes{
 		Verb:      "get",
 		Resource:  "secrets",
-		Namespace: TenantA,
+		Namespace: tenantA,
 	}
 
-	hostWithoutGroup := HostSubject
-	hostWithoutGroup.Groups = []string{"system:authenticated"}
+	hostWithoutGroup := hostSubject
+	hostWithoutGroup.groups =[]string{"system:authenticated"}
 
 	testCases := []struct {
 		name      string
-		subject   Subject
+		subject   subject
 		attrs     authv1.ResourceAttributes
 		wantAllow bool
 	}{
 		{
 			name:      "bootstrap identity creates CSRs",
-			subject:   BootstrapSubject,
+			subject:   bootstrapSubject,
 			attrs:     createCSR,
 			wantAllow: true,
 		},
 		{
 			name:      "bootstrap identity reads a Secret in tenant-a",
-			subject:   BootstrapSubject,
+			subject:   bootstrapSubject,
 			attrs:     getSecret,
 			wantAllow: false,
 		},
 		{
 			name: "user without groups creates CSRs",
-			subject: Subject{
-				User: "nobody",
+			subject: subject{
+				user: "nobody",
 			},
 			attrs:     createCSR,
 			wantAllow: false,
 		},
 		{
 			name: "user without groups reads a Secret in tenant-a",
-			subject: Subject{
-				User: "nobody",
+			subject: subject{
+				user: "nobody",
 			},
 			attrs:     getSecret,
 			wantAllow: false,
 		},
 		{
 			name:      "byoh:hosts group reads a Secret in tenant-a",
-			subject:   HostSubject,
+			subject:   hostSubject,
 			attrs:     getSecret,
 			wantAllow: true,
 		},
@@ -428,11 +428,11 @@ func TestHarness_Allowed(t *testing.T) {
 		},
 	}
 
-	for _, source := range Sources {
-		h := harnesses[source]
+	for _, source := range sources {
+		srv := servers[source]
 		for _, tc := range testCases {
 			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
-				got, err := h.Allowed(t.Context(), tc.subject, &tc.attrs)
+				got, err := srv.allowed(t.Context(), tc.subject, &tc.attrs)
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantAllow, got)
 			})

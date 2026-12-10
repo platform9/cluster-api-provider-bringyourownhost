@@ -23,52 +23,52 @@ import (
 )
 
 const (
-	// TenantA and TenantB are the tenant namespaces every harness creates.
-	TenantA = "tenant-a"
-	TenantB = "tenant-b"
+	// tenantA and tenantB are the tenant namespaces every API server creates.
+	tenantA = "tenant-a"
+	tenantB = "tenant-b"
 
 	// authenticatedGroup is the group of every authenticated identity.
 	authenticatedGroup = "system:authenticated"
 )
 
 var (
-	// BootstrapSubject is the identity of a bootstrap token for the token abcdef.
-	BootstrapSubject = Subject{
-		User: "system:bootstrap:abcdef",
-		Groups: []string{
+	// bootstrapSubject is the identity of a bootstrap token for the token abcdef.
+	bootstrapSubject = subject{
+		user: "system:bootstrap:abcdef",
+		groups: []string{
 			"system:bootstrappers",
 			"system:bootstrappers:byoh",
 			authenticatedGroup,
 		},
 	}
 
-	// HostSubject is the identity of the certificate of host h1-abc12 in tenant-a.
-	HostSubject = Subject{
-		User: "byoh:host:tenant-a:h1-abc12",
-		Groups: []string{
+	// hostSubject is the identity of the certificate of host h1-abc12 in tenant-a.
+	hostSubject = subject{
+		user: "byoh:host:tenant-a:h1-abc12",
+		groups: []string{
 			"byoh:hosts",
 			authenticatedGroup,
 		},
 	}
 )
 
-// Subject is the identity a SubjectAccessReview is asked about. The API server
-// adds no groups of its own to a review, so list system:authenticated when the
-// identity holds it.
-type Subject struct {
-	User   string
-	Groups []string
+// subject is who a SubjectAccessReview is asked about. The API server adds no
+// groups of its own to a review, so list system:authenticated when the subject
+// holds it.
+type subject struct {
+	user   string
+	groups []string
 }
 
-// Harness is a running API server that holds the RBAC of one source.
-type Harness struct {
+// apiServer is a running API server that holds the RBAC of one source.
+type apiServer struct {
 	env     *envtest.Environment
 	clients kubernetes.Interface
 }
 
-// Start runs an API server with the RBAC authorizer, creates the tenant
-// namespaces and applies the RBAC objects of source. Call Stop when done.
-func Start(ctx context.Context, source Source) (*Harness, error) {
+// startAPIServer runs an API server with the RBAC authorizer, creates the
+// tenant namespaces and applies the RBAC objects of source. Call stop when done.
+func startAPIServer(ctx context.Context, source rbacSource) (*apiServer, error) {
 	docs, err := loadDocs(source)
 	if err != nil {
 		return nil, fmt.Errorf("load RBAC from %s: %w", source, err)
@@ -79,19 +79,19 @@ func Start(ctx context.Context, source Source) (*Harness, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("start envtest: %w", err), env.Stop())
 	}
-	h := &Harness{
+	srv := &apiServer{
 		env: env,
 	}
 
-	h.clients, err = kubernetes.NewForConfig(cfg)
+	srv.clients, err = kubernetes.NewForConfig(cfg)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("create client: %w", err), h.Stop())
+		return nil, errors.Join(fmt.Errorf("create client: %w", err), srv.stop())
 	}
 
 	namespaces := []string{
-		ManagerNamespace,
-		TenantA,
-		TenantB,
+		managerNamespace,
+		tenantA,
+		tenantB,
 	}
 	for _, name := range namespaces {
 		ns := &corev1.Namespace{
@@ -99,46 +99,46 @@ func Start(ctx context.Context, source Source) (*Harness, error) {
 				Name: name,
 			},
 		}
-		_, err = h.clients.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
+		_, err = srv.clients.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("create namespace %q: %w", name, err), h.Stop())
+			return nil, errors.Join(fmt.Errorf("create namespace %q: %w", name, err), srv.stop())
 		}
 	}
 
 	for _, doc := range docs {
-		err = h.apply(ctx, doc)
+		err = srv.apply(ctx, doc)
 		if err != nil {
-			return nil, errors.Join(fmt.Errorf("apply RBAC from %s: %w", source, err), h.Stop())
+			return nil, errors.Join(fmt.Errorf("apply RBAC from %s: %w", source, err), srv.stop())
 		}
 	}
-	return h, nil
+	return srv, nil
 }
 
-// Stop terminates the etcd and API server processes of the harness.
-func (h *Harness) Stop() error {
-	return h.env.Stop()
+// stop terminates the etcd and API server processes.
+func (s *apiServer) stop() error {
+	return s.env.Stop()
 }
 
-// Allowed asks the API server whether subject may do what attrs describes.
-func (h *Harness) Allowed(ctx context.Context, subject Subject, attrs *authv1.ResourceAttributes) (bool, error) {
+// allowed asks the API server whether sub may do what attrs describes.
+func (s *apiServer) allowed(ctx context.Context, sub subject, attrs *authv1.ResourceAttributes) (bool, error) {
 	review := &authv1.SubjectAccessReview{
 		Spec: authv1.SubjectAccessReviewSpec{
-			User:               subject.User,
-			Groups:             subject.Groups,
+			User:               sub.user,
+			Groups:             sub.groups,
 			ResourceAttributes: attrs,
 		},
 	}
-	result, err := h.clients.AuthorizationV1().SubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
+	result, err := s.clients.AuthorizationV1().SubjectAccessReviews().Create(ctx, review, metav1.CreateOptions{})
 	if err != nil {
-		return false, fmt.Errorf("create SubjectAccessReview for %q: %w", subject.User, err)
+		return false, fmt.Errorf("create SubjectAccessReview for %q: %w", sub.user, err)
 	}
 	return result.Status.Allowed, nil
 }
 
 // apply creates the Role, ClusterRole, RoleBinding or ClusterRoleBinding in doc.
 // A field that the kind does not define is an error.
-// A namespaced object without a namespace goes to ManagerNamespace.
-func (h *Harness) apply(ctx context.Context, doc []byte) error {
+// A namespaced object without a namespace goes to managerNamespace.
+func (s *apiServer) apply(ctx context.Context, doc []byte) error {
 	var meta metav1.TypeMeta
 	err := yaml.Unmarshal(doc, &meta)
 	if err != nil {
@@ -149,7 +149,7 @@ func (h *Harness) apply(ctx context.Context, doc []byte) error {
 		return fmt.Errorf("kind %q is not an RBAC kind", meta.Kind)
 	}
 
-	rbac := h.clients.RbacV1()
+	rbac := s.clients.RbacV1()
 	switch meta.Kind {
 	case "ClusterRole":
 		var obj rbacv1.ClusterRole
@@ -184,7 +184,7 @@ func (h *Harness) apply(ctx context.Context, doc []byte) error {
 
 func namespaceOrDefault(namespace string) string {
 	if namespace == "" {
-		return ManagerNamespace
+		return managerNamespace
 	}
 	return namespace
 }

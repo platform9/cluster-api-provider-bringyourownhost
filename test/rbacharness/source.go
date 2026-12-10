@@ -16,23 +16,23 @@ import (
 )
 
 const (
-	// SourceKustomize is the RBAC listed by config/rbac/kustomization.yaml.
-	SourceKustomize Source = "kustomize"
-	// SourceHelm is the RBAC documents of charts/templates/workload.yaml.
-	SourceHelm Source = "helm"
+	// sourceKustomize is the RBAC listed by config/rbac/kustomization.yaml.
+	sourceKustomize rbacSource = "kustomize"
+	// sourceHelm is the RBAC documents of charts/templates/workload.yaml.
+	sourceHelm rbacSource = "helm"
 
-	// ManagerNamespace is the namespace of the namespaced RBAC objects. It also
+	// managerNamespace is the namespace of the namespaced RBAC objects. It also
 	// fills .Release.Namespace when the chart is rendered.
-	ManagerNamespace = "byoh-system"
+	managerNamespace = "byoh-system"
 )
 
 var (
-	// Sources lists every copy of the RBAC the harness can load. Run each row
+	// sources lists every copy of the RBAC the API server can load. Run each row
 	// against all of them: a row that passes on one and fails on another shows
 	// drift between the copies.
-	Sources = []Source{
-		SourceKustomize,
-		SourceHelm,
+	sources = []rbacSource{
+		sourceKustomize,
+		sourceHelm,
 	}
 
 	rbacKinds = map[string]bool{
@@ -45,8 +45,8 @@ var (
 	kindLine     = regexp.MustCompile(`(?m)^kind:[ \t]*(\S+)`)
 )
 
-// Source names a copy of the shipped RBAC objects.
-type Source string
+// rbacSource names a copy of the shipped RBAC objects.
+type rbacSource string
 
 // repoRoot returns the repository root, found from the location of this file.
 func repoRoot() string {
@@ -58,11 +58,11 @@ func repoRoot() string {
 }
 
 // loadDocs returns the YAML documents of source that hold RBAC kinds.
-func loadDocs(source Source) ([][]byte, error) {
+func loadDocs(source rbacSource) ([][]byte, error) {
 	switch source {
-	case SourceKustomize:
+	case sourceKustomize:
 		return loadKustomizeDocs(filepath.Join(repoRoot(), "config", "rbac"))
-	case SourceHelm:
+	case sourceHelm:
 		return loadHelmDocs(filepath.Join(repoRoot(), "charts", "templates", "workload.yaml"))
 	default:
 		return nil, fmt.Errorf("unknown RBAC source %q", source)
@@ -113,7 +113,7 @@ func loadHelmDocs(path string) ([][]byte, error) {
 
 	data := map[string]any{
 		"Release": map[string]any{
-			"Namespace": ManagerNamespace,
+			"Namespace": managerNamespace,
 		},
 	}
 

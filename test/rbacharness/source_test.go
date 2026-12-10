@@ -75,7 +75,7 @@ func TestLoadKustomizeDocs(t *testing.T) {
 }
 
 func TestLoadDocs_UnknownSource(t *testing.T) {
-	_, err := loadDocs(Source("nonexistent"))
+	_, err := loadDocs(rbacSource("nonexistent"))
 	require.Error(t, err)
 }
 
