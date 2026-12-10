@@ -21,11 +21,13 @@ import (
 const Prefix = "byoh:host:"
 
 const (
-	// HostsGroup is the organization every host certificate has.
+	// HostsGroup is the RBAC group of every host. It comes from the
+	// organization every host certificate has.
 	HostsGroup = "byoh:hosts"
 
-	// TenantGroupPrefix is followed by the tenant namespace to name the
-	// tenant organization of a host certificate.
+	// TenantGroupPrefix is followed by the tenant namespace to name the RBAC
+	// group of the hosts in that tenant. It comes from the tenant organization
+	// of a host certificate.
 	TenantGroupPrefix = HostsGroup + ":"
 
 	// SuffixLength is the length of the random suffix that makes each issued
@@ -51,7 +53,7 @@ type HostIdentity struct {
 }
 
 // Organization returns the organizations of a host certificate in the tenant
-// namespace: HostsGroup and the group of that tenant. The agent requests this
+// namespace: HostsGroup and the tenant group name. The agent requests this
 // set and the approver requires it.
 func Organization(tenantNamespace string) []string {
 	return []string{HostsGroup, TenantGroupPrefix + tenantNamespace}
@@ -59,7 +61,7 @@ func Organization(tenantNamespace string) []string {
 
 // HasOrganization reports whether organization is exactly the set
 // Organization returns for the tenant namespace, in any order. The set has two
-// entries, so an organization with both of them and the same length has no
+// entries, so organizations with both of them and the same length have no
 // duplicate and no extra entry.
 func HasOrganization(organization []string, tenantNamespace string) bool {
 	want := Organization(tenantNamespace)
