@@ -204,7 +204,7 @@ func (s *apiServer) apply(ctx context.Context, doc []byte) error {
 
 	rbac := s.clients.RbacV1()
 	switch meta.Kind {
-	case "ClusterRole":
+	case clusterRoleKind:
 		var obj rbacv1.ClusterRole
 		err = yaml.UnmarshalStrict(doc, &obj)
 		if err == nil {

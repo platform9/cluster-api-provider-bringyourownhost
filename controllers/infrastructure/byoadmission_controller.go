@@ -370,8 +370,9 @@ func HostScopedRBAC(host identity.HostIdentity) (*rbacv1.Role, *rbacv1.RoleBindi
 }
 
 // ensureHostRBAC creates the Role and RoleBinding of the host named by
-// commonName in the tenant of bkc, each owned by the BootstrapKubeconfig bkc. An
-// object that exists is left as it is, so rules that others added to the Role are kept.
+// commonName in the tenant of bkc. The ByoHost owns them when it exists, so
+// deleting bkc cannot delete them. Otherwise bkc owns them. Existing objects
+// are left as they are, so rules added by others are kept.
 func (r *ByoAdmissionReconciler) ensureHostRBAC(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig, commonName string) error {
 	host, err := identity.Parse(commonName)
 	if err != nil {
@@ -380,10 +381,19 @@ func (r *ByoAdmissionReconciler) ensureHostRBAC(ctx context.Context, bkc *infras
 
 	role, binding := HostScopedRBAC(host)
 
+	var owner client.Object = bkc
+	byoHost := &infrastructurev1beta1.ByoHost{}
+	err = r.APIReader.Get(ctx, client.ObjectKey{Namespace: host.TenantNamespace, Name: host.ByoHostName()}, byoHost)
+	if err == nil {
+		owner = byoHost
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get ByoHost %q: %w", host.ByoHostName(), err)
+	}
+
 	for _, obj := range []client.Object{role, binding} {
-		err = controllerutil.SetOwnerReference(bkc, obj, r.Client.Scheme())
+		err = controllerutil.SetOwnerReference(owner, obj, r.Client.Scheme())
 		if err != nil {
-			return fmt.Errorf("set BootstrapKubeconfig %q as owner of %T %q: %w", bkc.Name, obj, obj.GetName(), err)
+			return fmt.Errorf("set %T %q as owner of %T %q: %w", owner, owner.GetName(), obj, obj.GetName(), err)
 		}
 
 		existing := obj.DeepCopyObject().(client.Object)
@@ -561,7 +571,9 @@ func (r *ByoAdmissionReconciler) checkTenant(ctx context.Context, tokenID, bkcNa
 
 // checkCommonNameFree returns an error when another object in the tenant of
 // bkc already holds commonName: a BootstrapKubeconfig that claimed or approved
-// it, or a ByoHost with that identity.
+// it, or a ByoHost with that identity. A ByoHost holder is allowed only for a
+// reissue: commonName is the reissue identity of bkc and exactly one ByoHost
+// holds it.
 func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, bkc *infrastructurev1beta1.BootstrapKubeconfig, commonName string) error {
 	bkcs := &infrastructurev1beta1.BootstrapKubeconfigList{}
 	err := r.APIReader.List(ctx, bkcs, client.InNamespace(bkc.Namespace))
@@ -590,14 +602,26 @@ func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, bkc *i
 		return &lookupError{what: "list the ByoHosts that may hold the common name", err: err}
 	}
 
+	var holders []string
 	for i := range hosts.Items {
-		host := &hosts.Items[i]
-		if host.Spec.Identity == commonName {
-			return fmt.Errorf("common name %q is already held by ByoHost %q", commonName, host.Name)
+		if hosts.Items[i].Spec.Identity == commonName {
+			holders = append(holders, hosts.Items[i].Name)
 		}
 	}
 
-	return nil
+	reissue := bkc.Spec.ReissueIdentity == commonName
+	if len(holders) == 0 && !reissue {
+		return nil
+	}
+
+	if reissue && len(holders) == 1 {
+		return nil
+	}
+	if reissue {
+		return fmt.Errorf("reissue of common name %q needs exactly one ByoHost that holds it, found %d: %v", commonName, len(holders), holders)
+	}
+
+	return fmt.Errorf("common name %q is already held by ByoHost %q", commonName, holders[0])
 }
 
 // Check if the CSR has the given condition.

@@ -5,6 +5,7 @@ package v1beta1
 
 import (
 	"encoding/base64"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,10 +13,14 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
+	authv1 "k8s.io/api/authorization/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
@@ -24,9 +29,7 @@ const (
 	// statusSubResource is the subresource name of a status write in an
 	// admission request.
 	statusSubResource = "status"
-)
 
-const (
 	// bootstrapKubeconfigsResource is the resource name RBAC rules use for
 	// BootstrapKubeconfigs.
 	bootstrapKubeconfigsResource = "bootstrapkubeconfigs"
@@ -426,4 +429,145 @@ func TestBootstrapKubeconfigWebhook_statusWrites(t *testing.T) {
 		err = userClient.Update(t.Context(), current)
 		require.NoError(t, err)
 	})
+}
+
+func TestBootstrapKubeconfig_ValidateCreateReissueTenant(t *testing.T) {
+	path := field.NewPath("spec").Child("reissueIdentity")
+
+	testCases := []struct {
+		name     string
+		identity string
+		wantErr  error
+	}{
+		{
+			name:     "no reissue identity is admitted",
+			identity: "",
+			wantErr:  nil,
+		},
+		{
+			name:     "tenant equal to the namespace is admitted",
+			identity: "byoh:host:tenant-a:example-worker-1-a1b2c",
+			wantErr:  nil,
+		},
+		{
+			name:     "tenant of another namespace is rejected",
+			identity: "byoh:host:tenant-b:example-worker-1-a1b2c",
+			wantErr:  field.Invalid(path, "byoh:host:tenant-b:example-worker-1-a1b2c", `tenant "tenant-b" is not the namespace "tenant-a" of this object`),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := &BootstrapKubeconfig{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-a"},
+				Spec: BootstrapKubeconfigSpec{
+					HostName:        testHostName,
+					ReissueIdentity: tc.identity,
+				},
+			}
+
+			_, err := obj.ValidateCreate(t.Context(), obj)
+
+			assert.Equal(t, tc.wantErr, err)
+		})
+	}
+
+	t.Run("malformed identity is rejected", func(t *testing.T) {
+		obj := &BootstrapKubeconfig{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-a"},
+			Spec: BootstrapKubeconfigSpec{
+				HostName:        testHostName,
+				ReissueIdentity: "not-an-identity",
+			},
+		}
+
+		_, err := obj.ValidateCreate(t.Context(), obj)
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "spec.reissueIdentity")
+	})
+}
+
+func TestBootstrapKubeconfigValidator_ValidateCreate_Reissue(t *testing.T) {
+	const identity = "byoh:host:tenant-a:example-worker-1-a1b2c"
+
+	testCases := []struct {
+		name            string
+		reissueIdentity string
+		allowed         bool
+		reviewFails     bool
+		wantReviews     int
+		wantErr         string
+	}{
+		{
+			name:        "no reissue identity asks no review",
+			wantReviews: 0,
+		},
+		{
+			name:            "requester with the reissue verb",
+			reissueIdentity: identity,
+			allowed:         true,
+			wantReviews:     1,
+		},
+		{
+			name:            "requester without the reissue verb",
+			reissueIdentity: identity,
+			allowed:         false,
+			wantReviews:     1,
+			wantErr:         `user "admin@example.com" is not allowed to reissue bootstrapkubeconfigs in namespace "tenant-a"`,
+		},
+		{
+			name:            "review that fails",
+			reissueIdentity: identity,
+			reviewFails:     true,
+			wantReviews:     1,
+			wantErr:         "review whether",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			clientset := fake.NewSimpleClientset()
+			var reviews []*authv1.SubjectAccessReview
+			clientset.PrependReactor("create", "subjectaccessreviews", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				review := action.(k8stesting.CreateAction).GetObject().(*authv1.SubjectAccessReview)
+				reviews = append(reviews, review.DeepCopy())
+				if tc.reviewFails {
+					return true, nil, errors.New("api server unavailable")
+				}
+				review.Status.Allowed = tc.allowed
+				return true, review, nil
+			})
+
+			v := &BootstrapKubeconfigValidator{Reviews: clientset.AuthorizationV1().SubjectAccessReviews()}
+			obj := &BootstrapKubeconfig{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "tenant-a"},
+				Spec: BootstrapKubeconfigSpec{
+					HostName:        testHostName,
+					ReissueIdentity: tc.reissueIdentity,
+				},
+			}
+
+			_, err := v.ValidateCreate(defaultingContext(t, testRequester), obj)
+
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+			}
+			require.Len(t, reviews, tc.wantReviews)
+			if tc.wantReviews == 0 {
+				return
+			}
+			wantAttrs := &authv1.ResourceAttributes{
+				Verb:      "reissue",
+				Group:     "infrastructure.cluster.x-k8s.io",
+				Resource:  "bootstrapkubeconfigs",
+				Namespace: "tenant-a",
+			}
+			assert.Equal(t, wantAttrs, reviews[0].Spec.ResourceAttributes)
+			assert.Equal(t, testRequester, reviews[0].Spec.User)
+		})
+	}
 }

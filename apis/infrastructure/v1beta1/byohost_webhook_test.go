@@ -22,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -183,7 +184,7 @@ func startByoHostWebhookEnv(t *testing.T) (*envtest.Environment, *runtime.Scheme
 		},
 	})
 
-	err = (&BootstrapKubeconfig{}).SetupWebhookWithManager(mgr)
+	err = (&BootstrapKubeconfig{}).SetupWebhookWithManager(mgr, fake.NewSimpleClientset().AuthorizationV1().SubjectAccessReviews())
 	require.NoError(t, err)
 
 	go func() {

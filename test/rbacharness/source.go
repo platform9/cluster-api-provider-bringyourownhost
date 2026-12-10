@@ -24,6 +24,9 @@ const (
 	// managerNamespace is the namespace of the namespaced RBAC objects. It also
 	// fills .Release.Namespace when the chart is rendered.
 	managerNamespace = "byoh-system"
+
+	// clusterRoleKind is the kind of a ClusterRole document.
+	clusterRoleKind = "ClusterRole"
 )
 
 var (
@@ -37,7 +40,7 @@ var (
 
 	rbacKinds = map[string]bool{
 		"Role":               true,
-		"ClusterRole":        true,
+		clusterRoleKind:      true,
 		"RoleBinding":        true,
 		"ClusterRoleBinding": true,
 	}
