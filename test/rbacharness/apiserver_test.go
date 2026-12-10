@@ -378,7 +378,7 @@ func TestAPIServer_Allowed(t *testing.T) {
 	}
 
 	hostWithoutGroup := hostSubject
-	hostWithoutGroup.groups =[]string{"system:authenticated"}
+	hostWithoutGroup.groups = []string{"system:authenticated"}
 
 	testCases := []struct {
 		name      string
