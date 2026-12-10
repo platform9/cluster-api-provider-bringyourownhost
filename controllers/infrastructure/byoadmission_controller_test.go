@@ -1667,7 +1667,7 @@ func TestByoAdmissionReconciler_Reconcile_HostRBAC(t *testing.T) {
 			bkc := &infrastructurev1beta1.BootstrapKubeconfig{}
 			err = cl.Get(t.Context(), client.ObjectKey{Namespace: admissionNamespace, Name: "worker-1-a1b2c"}, bkc)
 			require.NoError(t, err)
-			assert.Equal(t, csr.Name, bkc.Status.ApprovedCSRName, "the claim is written before the Role")
+			assert.Equal(t, csr.Name, bkc.Status.CSR.Name, "the claim is written before the Role")
 
 			createFails = false
 			_, conditions, err = reconcileAdmissionWith(t, clientSet, cl, csr.Name)
