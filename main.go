@@ -182,6 +182,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		Scheme:       mgr.GetScheme(),
 		ClusterCache: clusterCache,
 		Recorder:     mgr.GetEventRecorderFor("byomachine-controller"),
+		APIReader:    mgr.GetAPIReader(),
 	}).SetupWithManager(ctx, mgr); err != nil {
 		return fmt.Errorf("create ByoMachine controller: %w", err)
 	}
@@ -191,6 +192,7 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		Scheme:                 mgr.GetScheme(),
 		HeartbeatTimeoutPeriod: opts.heartbeatTimeout,
 		Recorder:               mgr.GetEventRecorderFor("byohost-controller"),
+		APIReader:              mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("create ByoHost controller: %w", err)
 	}
@@ -227,6 +229,13 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 			TenantRevokedAnnotation:       opts.tenantRevokedAnnotation,
 		}).SetupWithManager(mgr); err != nil {
 			return fmt.Errorf("create ByoAdmission controller: %w", err)
+		}
+
+		if err := (&byohcontrollers.HostRBACReconciler{
+			Client:    mgr.GetClient(),
+			APIReader: mgr.GetAPIReader(),
+		}).SetupWithManager(mgr); err != nil {
+			return fmt.Errorf("create HostRBAC controller: %w", err)
 		}
 	}
 

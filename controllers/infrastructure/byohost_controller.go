@@ -35,6 +35,9 @@ type ByoHostReconciler struct {
 	// via the --byohostagent-heartbeat-timeout flag in main.go.
 	HeartbeatTimeoutPeriod time.Duration
 	Recorder               record.EventRecorder
+
+	// APIReader reads host-scoped Roles straight from the API server.
+	APIReader client.Reader
 }
 
 //+kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=byohosts,verbs=get;list;watch;create;update;patch;delete
@@ -73,8 +76,10 @@ func (r *ByoHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ 
 		!hasCleanupAnnotation {
 		secret := &corev1.Secret{}
 		err := r.Get(ctx, types.NamespacedName{
-			Name:      byoHost.Spec.UninstallationSecret.Name,
-			Namespace: byoHost.Spec.UninstallationSecret.Namespace,
+			Name: byoHost.Spec.UninstallationSecret.Name,
+			// The host can write this reference, so only its name is used. The
+			// Secret is looked up in the ByoHost namespace.
+			Namespace: byoHost.Namespace,
 		}, secret)
 		if err != nil && !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, err
@@ -86,14 +91,60 @@ func (r *ByoHostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ 
 			logger.Info("deleted uninstallation secret", "secret", secret.Name)
 		}
 
+		// The host is released, so it may no longer read the Secrets of its binding.
+		err = r.revokeSecretAccessIfReleased(ctx, byoHost)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+
 		byoHost.Spec.UninstallationSecret = nil
 		logger.Info("cleared uninstallationSecret reference on ByoHost")
+	}
+
+	// A host without an installer config has no uninstallation Secret, so the
+	// branch above skips it. A released host has no machine reference and no
+	// bootstrap Secret reference.
+	if byoHost.Status.MachineRef == nil && byoHost.Spec.BootstrapSecret == nil && !hasCleanupAnnotation {
+		revokeErr := r.revokeSecretAccessIfReleased(ctx, byoHost)
+		if revokeErr != nil {
+			return ctrl.Result{}, revokeErr
+		}
 	}
 
 	r.reconcileHeartbeat(ctx, byoHost)
 
 	logger.Info("Reconcile request received")
 	return ctrl.Result{RequeueAfter: r.HeartbeatTimeoutPeriod / 2}, nil
+}
+
+// revokeSecretAccessIfReleased removes the Secret rule from the Role of byoHost
+// once the host is released. The cached host can predate an attach, so the
+// check reads the host from the API server right before the Role write. An
+// attach patches the host before it grants the rule, so a grant that lands
+// between the read and the write fails the write on a stale Role, and the retry
+// reads the attached host and leaves the Role alone.
+func (r *ByoHostReconciler) revokeSecretAccessIfReleased(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost) error {
+	released := func(ctx context.Context) (bool, error) {
+		current := &infrastructurev1beta1.ByoHost{}
+		err := r.APIReader.Get(ctx, client.ObjectKeyFromObject(byoHost), current)
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("get ByoHost %q: %w", byoHost.Name, err)
+		}
+
+		_, hasCleanupAnnotation := current.GetAnnotations()[infrastructurev1beta1.HostCleanupAnnotation]
+
+		return current.Status.MachineRef == nil && current.Spec.BootstrapSecret == nil && !hasCleanupAnnotation, nil
+	}
+
+	err := setHostSecretAccess(ctx, r.APIReader, r.Client, byoHost, nil, released)
+	if err != nil {
+		return fmt.Errorf("revoke Secret access of ByoHost %q: %w", byoHost.Name, err)
+	}
+
+	return nil
 }
 
 // lastHeartbeatWriteTime scans for whichever managedFields entry owns the
