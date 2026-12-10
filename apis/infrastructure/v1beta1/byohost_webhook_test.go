@@ -724,65 +724,72 @@ func TestByoHostWebhook_secretReferencesWithHostCertificate(t *testing.T) {
 	})
 }
 
-func TestFirstChangedSecretReference(t *testing.T) {
+func TestSecretReferenceSet(t *testing.T) {
 	ref := func(name string) *corev1.ObjectReference {
 		return &corev1.ObjectReference{Name: name}
 	}
 
 	testCases := []struct {
-		name    string
-		oldSpec ByoHostSpec
-		newSpec ByoHostSpec
-		want    string
+		name     string
+		oldSpec  ByoHostSpec
+		newSpec  ByoHostSpec
+		wantPath string
+		wantSet  bool
 	}{
 		{
-			name: "no references set",
-			want: "",
+			name:     "no references set",
+			wantPath: "",
 		},
 		{
-			name:    "bootstrap set on an empty spec",
-			newSpec: ByoHostSpec{BootstrapSecret: ref("b")},
-			want:    bootstrapRefPath,
+			name:     "bootstrap set on an empty spec",
+			newSpec:  ByoHostSpec{BootstrapSecret: ref("b")},
+			wantPath: bootstrapRefPath,
+			wantSet:  true,
 		},
 		{
-			name:    "installation set on an empty spec",
-			newSpec: ByoHostSpec{InstallationSecret: ref("i")},
-			want:    installationRefPath,
+			name:     "installation set on an empty spec",
+			newSpec:  ByoHostSpec{InstallationSecret: ref("i")},
+			wantPath: installationRefPath,
+			wantSet:  true,
 		},
 		{
-			name:    "uninstallation set on an empty spec",
-			newSpec: ByoHostSpec{UninstallationSecret: ref("u")},
-			want:    uninstallationRefPath,
+			name:     "uninstallation set on an empty spec",
+			newSpec:  ByoHostSpec{UninstallationSecret: ref("u")},
+			wantPath: uninstallationRefPath,
+			wantSet:  true,
 		},
 		{
-			name:    "bootstrap wins when several are set",
-			newSpec: ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
-			want:    bootstrapRefPath,
+			name:     "bootstrap wins when several are set",
+			newSpec:  ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
+			wantPath: bootstrapRefPath,
+			wantSet:  true,
 		},
 		{
-			name:    "references equal to the old ones",
-			oldSpec: ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
-			newSpec: ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
-			want:    "",
+			name:     "references equal to the old ones",
+			oldSpec:  ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
+			newSpec:  ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
+			wantPath: "",
 		},
 		{
-			name:    "reference cleared",
-			oldSpec: ByoHostSpec{BootstrapSecret: ref("b")},
-			want:    "",
+			name:     "reference cleared",
+			oldSpec:  ByoHostSpec{BootstrapSecret: ref("b")},
+			wantPath: "",
 		},
 		{
-			name:    "only the second reference changed",
-			oldSpec: ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
-			newSpec: ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("other")},
-			want:    installationRefPath,
+			name:     "only the second reference changed",
+			oldSpec:  ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("i")},
+			newSpec:  ByoHostSpec{BootstrapSecret: ref("b"), InstallationSecret: ref("other")},
+			wantPath: installationRefPath,
+			wantSet:  true,
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := firstChangedSecretReference(&tc.oldSpec, &tc.newSpec)
+			gotPath, gotSet := secretReferenceSet(&tc.oldSpec, &tc.newSpec)
 
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantPath, gotPath)
+			assert.Equal(t, tc.wantSet, gotSet)
 		})
 	}
 }
