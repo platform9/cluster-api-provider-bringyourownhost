@@ -1476,18 +1476,6 @@ spec:
             status:
               description: BootstrapKubeconfigStatus defines the observed state of BootstrapKubeconfig
               properties:
-                approvedCSRName:
-                  description: |-
-                    ApprovedCSRName is the name of the one certificate request the approver
-                    claimed or approved for this object's token. It is set together with
-                    CSRApproval, and the token cannot get another request approved.
-                  type: string
-                approvedCommonName:
-                  description: |-
-                    ApprovedCommonName is the common name of the request named by
-                    ApprovedCSRName. The approver denies a request for a common name that
-                    another object in the tenant holds.
-                  type: string
                 bootstrapKubeconfigData:
                   description: |-
                     BootstrapKubeconfigData is an optional reference to a bootstrap kubeconfig info
@@ -1503,17 +1491,33 @@ spec:
                     in this object's namespace. byohctl reads it to find the credential and
                     the RBAC controller reads it to know which Secret its grant should name.
                   type: string
-                csrApproval:
+                csr:
                   description: |-
-                    CSRApproval is how far a certificate request got for this object's
-                    token. The controller sets NotApproved when it records the token ID.
-                    The approver sets Claimed before it approves a request and Approved
-                    after.
-                  enum:
-                    - NotApproved
-                    - Claimed
-                    - Approved
-                  type: string
+                    CSR is the certificate request the approver claimed or approved for this
+                    object's token.
+                  properties:
+                    approval:
+                      description: |-
+                        Approval is how far the request got. The controller sets NotApproved when
+                        it records the token ID. The approver sets Claimed before it approves the
+                        request and Approved after.
+                      enum:
+                        - NotApproved
+                        - Claimed
+                        - Approved
+                      type: string
+                    commonName:
+                      description: |-
+                        CommonName is the common name of the request named by Name. The approver
+                        denies a request for a common name that another object in the tenant
+                        holds.
+                      type: string
+                    name:
+                      description: |-
+                        Name is the certificate request the approver claimed or approved. It is set
+                        together with Approval, and the token cannot get another request approved.
+                      type: string
+                  type: object
                 tokenExpiresAt:
                   description: |-
                     TokenExpiresAt is when the bootstrap token this object issued stops
