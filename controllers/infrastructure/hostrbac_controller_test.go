@@ -32,7 +32,7 @@ const (
 func hostRBACBootstrapKubeconfig(uid types.UID) *infrastructurev1beta1.BootstrapKubeconfig {
 	bkc := admissionBootstrapKubeconfig(hostRBACByoHostName, admissionNamespace, admissionTokenID)
 	bkc.UID = uid
-	bkc.Status.ApprovedCommonName = admissionIdentity
+	bkc.Status.CSR.CommonName = admissionIdentity
 
 	return bkc
 }
@@ -299,7 +299,7 @@ func TestHostRBACRequests(t *testing.T) {
 	approved := hostRBACBootstrapKubeconfig("uid-bkc")
 	notApproved := admissionBootstrapKubeconfig(hostRBACByoHostName, admissionNamespace, admissionTokenID)
 	badName := hostRBACBootstrapKubeconfig("uid-bkc")
-	badName.Status.ApprovedCommonName = "not-an-identity"
+	badName.Status.CSR.CommonName = "not-an-identity"
 
 	wantRequest := []reconcile.Request{{
 		NamespacedName: types.NamespacedName{Namespace: admissionNamespace, Name: hostRBACByoHostName},
