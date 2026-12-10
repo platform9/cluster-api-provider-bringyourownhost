@@ -618,7 +618,7 @@ func (r *ByoAdmissionReconciler) checkCommonNameFree(ctx context.Context, bkc *i
 		return nil
 	}
 	if reissue {
-		return fmt.Errorf("reissue of common name %q needs exactly one ByoHost that holds it, found %d", commonName, len(holders))
+		return fmt.Errorf("reissue of common name %q needs exactly one ByoHost that holds it, found %d: %v", commonName, len(holders), holders)
 	}
 
 	return fmt.Errorf("common name %q is already held by ByoHost %q", commonName, holders[0])
