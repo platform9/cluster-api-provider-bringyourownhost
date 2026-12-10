@@ -8,20 +8,22 @@ BUNDLE_PATH=$BUNDLE_DOWNLOAD_PATH/$BUNDLE_ADDR
 
 if ! command -v imgpkg >>/dev/null; then
     echo "installing imgpkg"	
+    IMGPKG_DOWNLOAD=/usr/local/bin/imgpkg.download
     
     if command -v wget >>/dev/null; then
-        dl_bin="wget -nv -O-"
+        dl_bin="wget -nv --tries=5 --retry-on-http-error=500,502,503,504 -O $IMGPKG_DOWNLOAD"
     elif command -v curl >>/dev/null; then
-        dl_bin="curl -s -L"
+        dl_bin="curl -fsSL --retry 5 -o $IMGPKG_DOWNLOAD"
     else
         echo "installing curl"
         apt-get install -y curl
-        dl_bin="curl -s -L"
+        dl_bin="curl -fsSL --retry 5 -o $IMGPKG_DOWNLOAD"
     fi
     
-    $dl_bin github.com/vmware-tanzu/carvel-imgpkg/releases/download/$IMGPKG_VERSION/imgpkg-linux-$ARCH > /tmp/imgpkg
-    mv /tmp/imgpkg /usr/local/bin/imgpkg
-    chmod +x /usr/local/bin/imgpkg
+    $dl_bin github.com/vmware-tanzu/carvel-imgpkg/releases/download/$IMGPKG_VERSION/imgpkg-linux-$ARCH
+    chmod +x "$IMGPKG_DOWNLOAD"
+    "$IMGPKG_DOWNLOAD" version
+    mv "$IMGPKG_DOWNLOAD" /usr/local/bin/imgpkg
 fi
 
 echo "downloading bundle"
