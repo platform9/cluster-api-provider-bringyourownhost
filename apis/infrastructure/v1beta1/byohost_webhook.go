@@ -144,8 +144,8 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 
 		// The manager reads and deletes the Secrets these name, so a host must
 		// not choose them.
-		if field := firstChangedSecretReference(&ByoHostSpec{}, &byoHost.Spec); field != "" {
-			return admission.Denied(fmt.Sprintf("%s cannot set %s on create of resource %s", userName, field, byoHost.Name))
+		if path, set := secretReferenceSet(&ByoHostSpec{}, &byoHost.Spec); set {
+			return admission.Denied(fmt.Sprintf("%s cannot set %s on create of resource %s", userName, path, byoHost.Name))
 		}
 
 		// The manager picks the host of a ByoMachine by this label, so a host
@@ -165,8 +165,8 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 			return admission.Denied(fmt.Sprintf("%s cannot update resource %s", userName, byoHost.Name))
 		}
 
-		if field := firstChangedSecretReference(&oldHost.Spec, &byoHost.Spec); field != "" {
-			return admission.Denied(fmt.Sprintf("%s cannot change %s of resource %s", userName, field, byoHost.Name))
+		if path, set := secretReferenceSet(&oldHost.Spec, &byoHost.Spec); set {
+			return admission.Denied(fmt.Sprintf("%s cannot change %s of resource %s", userName, path, byoHost.Name))
 		}
 
 		if attachedMachineLabelSet(oldHost.Labels, byoHost.Labels) {
@@ -177,21 +177,21 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	return admission.Allowed("")
 }
 
-// firstChangedSecretReference returns the path of the first Secret reference
-// that newSpec sets to a value other than the one in oldSpec. Clearing a
-// reference is not a change, because the agent clears them itself. An empty
-// oldSpec makes every reference set in newSpec a change.
-func firstChangedSecretReference(oldSpec, newSpec *ByoHostSpec) string {
+// secretReferenceSet returns the path of the first Secret reference that
+// newSpec sets to a value other than the one in oldSpec, and whether there is
+// one. Clearing a reference is not a change, because the agent clears them
+// itself. An empty oldSpec makes every reference set in newSpec a change.
+func secretReferenceSet(oldSpec, newSpec *ByoHostSpec) (path string, set bool) {
 	switch {
 	case secretReferenceChanged(oldSpec.BootstrapSecret, newSpec.BootstrapSecret):
-		return bootstrapRefPath
+		return bootstrapRefPath, true
 	case secretReferenceChanged(oldSpec.InstallationSecret, newSpec.InstallationSecret):
-		return installationRefPath
+		return installationRefPath, true
 	case secretReferenceChanged(oldSpec.UninstallationSecret, newSpec.UninstallationSecret):
-		return uninstallationRefPath
+		return uninstallationRefPath, true
 	}
 
-	return ""
+	return "", false
 }
 
 // attachedMachineLabelSet reports whether newLabels sets the attached machine
