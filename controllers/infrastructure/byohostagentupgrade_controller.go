@@ -82,7 +82,7 @@ func (r *ByoHostAgentUpgradeReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 	perHostTimeout := resolvePerHostTimeout(upgrade)
 
-	summary := summarizeHosts(hosts, upgrade.Spec.TargetVersion, perHostTimeout)
+	summary := summarizeHosts(hosts, upgrade.Spec.TargetVersion, upgrade.CreationTimestamp.Time, perHostTimeout)
 	upgrade.Status.Upgraded = clampToInt32(len(summary.converged))
 
 	if len(summary.failed) > 0 {
@@ -155,12 +155,17 @@ func (r *ByoHostAgentUpgradeReconciler) pickAndAssign(ctx context.Context, upgra
 		}
 	}
 	picked := pickHosts(candidates, maxUnavailable-len(summary.unavailable))
+	// Not before creationTimestamp, or summarizeHosts sees an earlier rollout's.
+	assignedAt := metav1.Now()
+	if assignedAt.Before(&upgrade.CreationTimestamp) {
+		assignedAt = upgrade.CreationTimestamp
+	}
 	for _, host := range picked {
 		host.Spec.DesiredAgent = &infrastructurev1beta1.DesiredAgentSpec{
 			Version:         upgrade.Spec.TargetVersion,
 			PackageURL:      upgrade.Spec.PackageURL,
 			PackageChecksum: upgrade.Spec.PackageChecksum,
-			AssignedAt:      metav1.Now(),
+			AssignedAt:      assignedAt,
 		}
 		if err := r.Update(ctx, host); err != nil {
 			log.FromContext(ctx).Error(err, "failed to assign agent upgrade to host", "host", host.Name)
@@ -196,24 +201,31 @@ type hostSummary struct {
 	unavailable map[string]struct{}
 }
 
-func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string, perHostTimeout time.Duration) hostSummary {
+// summarizeHosts sorts hosts for the rollout created at createdAt. Hosts
+// assigned before createdAt belong to an earlier rollout and are picked again.
+func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string, createdAt time.Time, perHostTimeout time.Duration) hostSummary {
 	s := hostSummary{unavailable: map[string]struct{}{}}
 
 	for i := range hosts {
 		host := &hosts[i]
 		converged := host.Status.AgentVersion == targetVersion
-		assignedThisTarget := host.Spec.DesiredAgent != nil && host.Spec.DesiredAgent.Version == targetVersion
+		desired := host.Spec.DesiredAgent
+		assignedThisTarget := desired != nil && desired.Version == targetVersion &&
+			!desired.AssignedAt.Time.Before(createdAt)
+		// Only a failure of this exact assignment counts.
+		failed := conditions.IsFalse(host, infrastructurev1beta1.AgentUpgradeSucceeded) &&
+			desired.SameAssignment(host.Status.FailedAgentUpgrade)
 
 		switch {
 		case converged:
 			s.converged = append(s.converged, host)
-		case assignedThisTarget && conditions.IsFalse(host, infrastructurev1beta1.AgentUpgradeSucceeded):
+		case assignedThisTarget && failed:
 			s.failed = append(s.failed, host)
 			s.unavailable[host.Name] = struct{}{}
 		case assignedThisTarget:
 			// In flight: assigned but not yet converged, and not explicitly
 			// failed - includes hosts stuck silently (§2.2 step 8).
-			if time.Since(host.Spec.DesiredAgent.AssignedAt.Time) > perHostTimeout {
+			if time.Since(desired.AssignedAt.Time) > perHostTimeout {
 				s.failed = append(s.failed, host)
 			} else {
 				s.inFlight = append(s.inFlight, host)

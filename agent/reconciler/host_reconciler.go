@@ -141,7 +141,8 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		logger.Error(err, "failed to patch heartbeat")
 	}
 
-	if err := r.executeAgentUpgrade(ctx, byoHost); err != nil {
+	// A recorded upgrade failure doesn't block the rest of the reconcile.
+	if err := r.executeAgentUpgrade(ctx, byoHost); err != nil && !errors.Is(err, errAgentUpgradeFailed) {
 		return ctrl.Result{}, err
 	}
 
@@ -276,6 +277,12 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 		// re-execs and never returns, so convergence is only ever observed
 		// on the tick after.
 		conditions.MarkTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
+		byoHost.Status.FailedAgentUpgrade = nil
+		return nil
+	}
+	if desiredAgent.SameAssignment(byoHost.Status.FailedAgentUpgrade) {
+		// Already failed; only a new assignment is tried.
+		logger.V(4).Info("skipping agent upgrade that already failed", "version", desiredAgent.Version)
 		return nil
 	}
 	if desiredAgent.PackageURL == "" {
@@ -342,14 +349,18 @@ func (r *HostReconciler) fetchAgentUpgradePackage(ctx context.Context, byoHost *
 	return artifactPath, family, nil
 }
 
+// errAgentUpgradeFailed wraps failures failAgentUpgrade has recorded.
+var errAgentUpgradeFailed = errors.New("agent upgrade failed")
+
 // failAgentUpgrade is the shared failure tail for every executeAgentUpgrade
-// branch. Always returns err unchanged, so callers can `return
-// r.failAgentUpgrade(...)` directly.
+// branch. It records the failed assignment and wraps err in
+// errAgentUpgradeFailed.
 func (r *HostReconciler) failAgentUpgrade(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, err error, logMsg, eventReason, conditionReason string) error {
 	ctrl.LoggerFrom(ctx).Error(err, logMsg)
 	r.Recorder.Event(byoHost, corev1.EventTypeWarning, eventReason, logMsg)
 	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded, conditionReason, clusterv1.ConditionSeverityWarning, "")
-	return err
+	byoHost.Status.FailedAgentUpgrade = byoHost.Spec.DesiredAgent.DeepCopy()
+	return fmt.Errorf("%w: %w", errAgentUpgradeFailed, err)
 }
 
 // findPackageArtifact returns the single *.deb (family ==
