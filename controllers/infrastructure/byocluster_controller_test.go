@@ -13,9 +13,11 @@ import (
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -70,11 +72,19 @@ var _ = Describe("Controllers/ByoclusterController", func() {
 		Expect(k8sClientUncached.Create(ctx, byoCluster)).Should(Succeed())
 		WaitForObjectsToBePopulatedInCache(ctx, byoCluster)
 
+		byoClusterLookupKey := types.NamespacedName{Name: byoCluster.Name, Namespace: byoCluster.Namespace}
 		_, err := byoClusterReconciler.Reconcile(ctx, reconcile.Request{
-			NamespacedName: types.NamespacedName{
-				Name:      byoCluster.Name,
-				Namespace: byoCluster.Namespace}})
+			NamespacedName: byoClusterLookupKey})
 		Expect(err).NotTo(HaveOccurred())
+
+		pausedByoCluster := &infrastructurev1beta1.ByoCluster{}
+		err = k8sClientUncached.Get(ctx, byoClusterLookupKey, pausedByoCluster)
+		Expect(err).ToNot(HaveOccurred())
+		pausedCondition := conditions.Get(pausedByoCluster, clusterv1.PausedCondition)
+		Expect(pausedCondition).NotTo(BeNil())
+		Expect(pausedCondition.Status).To(Equal(metav1.ConditionTrue))
+		// A paused ByoCluster is not reconciled further, so Ready is never set.
+		Expect(conditions.Get(pausedByoCluster, clusterv1.ReadyCondition)).To(BeNil())
 	})
 
 	It("should be able to delete ByoCluster", func() {
@@ -134,6 +144,14 @@ var _ = Describe("Controllers/ByoclusterController", func() {
 		Expect(createdByoCluster.Status.Initialization).NotTo(BeNil())
 		Expect(createdByoCluster.Status.Initialization.Provisioned).To(BeTrue())
 		Expect(createdByoCluster.Spec.ControlPlaneEndpoint.Port).To(Equal(controllers.DefaultAPIEndpointPort))
+
+		readyCondition := conditions.Get(createdByoCluster, clusterv1.ReadyCondition)
+		Expect(readyCondition).NotTo(BeNil())
+		Expect(readyCondition.Status).To(Equal(metav1.ConditionTrue))
+		Expect(readyCondition.Reason).To(Equal(infrastructurev1beta1.ByoClusterProvisionedReason))
+		pausedCondition := conditions.Get(createdByoCluster, clusterv1.PausedCondition)
+		Expect(pausedCondition).NotTo(BeNil())
+		Expect(pausedCondition.Status).To(Equal(metav1.ConditionFalse))
 	})
 
 })

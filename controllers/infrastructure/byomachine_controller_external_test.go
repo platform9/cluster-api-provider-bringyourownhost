@@ -561,13 +561,18 @@ var _ = Describe("Controllers/ByomachineController", func() {
 					return !annotations.HasPaused(object.(*infrastructurev1beta1.ByoMachine))
 				})
 
-				_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
+				_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
+				Expect(err).ToNot(HaveOccurred())
 
 				unpaused := &infrastructurev1beta1.ByoMachine{}
 				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, unpaused)).To(Succeed())
 				unpausedCondition := conditions.Get(unpaused, clusterv1.PausedCondition)
 				Expect(unpausedCondition).NotTo(BeNil())
 				Expect(unpausedCondition.Status).To(Equal(metav1.ConditionFalse))
+
+				unpausedHost := &infrastructurev1beta1.ByoHost{}
+				Expect(k8sClientUncached.Get(ctx, byoHostLookupKey, unpausedHost)).To(Succeed())
+				Expect(unpausedHost.Annotations).NotTo(HaveKey(clusterv1.PausedAnnotation))
 			})
 
 			It("should set Paused and leave BYOHostReady unset when cluster is paused", func() {
