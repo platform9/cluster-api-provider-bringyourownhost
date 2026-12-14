@@ -42,6 +42,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kerrors "k8s.io/apimachinery/pkg/util/errors"
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/annotations"
@@ -166,18 +167,18 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, fmt.Errorf("init patch helper for ByoMachine %s/%s: %w", byoMachine.Namespace, byoMachine.Name, err)
 	}
 	defer func() {
+		errs := []error{reterr}
 		// A paused machine keeps the Ready it had before it was paused.
 		if !isPaused {
-			if readyErr := setByoMachineReady(byoMachine); readyErr != nil && reterr == nil {
-				reterr = readyErr
-				return
+			if readyErr := setByoMachineReady(byoMachine); readyErr != nil {
+				errs = append(errs, readyErr)
 			}
 		}
 		ownedConditions := []string{infrav1.BYOHostReady, clusterv1.ReadyCondition, clusterv1.PausedCondition}
-		if patchErr := helper.Patch(ctx, byoMachine, patch.WithOwnedConditions{Conditions: ownedConditions}); patchErr != nil && reterr == nil {
-			logger.Error(patchErr, "failed to patch byomachine")
-			reterr = patchErr
+		if patchErr := helper.Patch(ctx, byoMachine, patch.WithOwnedConditions{Conditions: ownedConditions}); patchErr != nil {
+			errs = append(errs, fmt.Errorf("patch ByoMachine %s/%s: %w", byoMachine.Namespace, byoMachine.Name, patchErr))
 		}
+		reterr = kerrors.NewAggregate(errs)
 	}()
 
 	// Fetch the BYOHosts which are attached to this machine, if any
