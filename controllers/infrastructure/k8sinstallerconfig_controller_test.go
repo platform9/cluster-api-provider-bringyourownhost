@@ -522,6 +522,24 @@ var _ = Describe("Controllers/K8sInstallerConfigController", func() {
 			result := k8sInstallerConfigReconciler.ByoMachineToK8sInstallerConfigMapFunc(ctx, byoMachine)
 			Expect(len(result)).NotTo(BeZero())
 		})
+
+		It("should return reconcile request if ByoMachine refers to K8sInstallerConfigTemplate at v1beta1", func() {
+			ph, err := patch.NewHelper(byoMachine, k8sClientUncached)
+			Expect(err).ShouldNot(HaveOccurred())
+			byoMachine.Spec.InstallerRef = &corev1.ObjectReference{
+				Kind:       k8sInstallerConfigTemplateKind,
+				Name:       k8sinstallerConfigTemplate.Name,
+				Namespace:  k8sinstallerConfigTemplate.Namespace,
+				APIVersion: infrav1.GroupVersion.Group + "/v1beta1",
+			}
+			Expect(ph.Patch(ctx, byoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
+			WaitForObjectToBeUpdatedInCache(ctx, byoMachine, func(object client.Object) bool {
+				return object.(*infrav1.ByoMachine).Spec.InstallerRef != nil
+			})
+
+			result := k8sInstallerConfigReconciler.ByoMachineToK8sInstallerConfigMapFunc(ctx, byoMachine)
+			Expect(result).To(ConsistOf(reconcile.Request{NamespacedName: client.ObjectKeyFromObject(k8sinstallerConfig)}))
+		})
 	})
 
 })

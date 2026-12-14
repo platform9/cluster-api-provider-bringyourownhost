@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/record"
@@ -1010,4 +1011,83 @@ func TestByoMachineReconciler_AttachByoHost(t *testing.T) {
 
 		assert.Nil(t, hostSecretNamesInRole(t, c))
 	})
+}
+
+func TestInstallerRefGVK(t *testing.T) {
+	testCases := []struct {
+		name string
+		ref  *corev1.ObjectReference
+		want schema.GroupVersionKind
+	}{
+		{
+			name: "BYOH ref at v1beta1",
+			ref: &corev1.ObjectReference{
+				APIVersion: infrav1.GroupVersion.Group + "/v1beta1",
+				Kind:       "K8sInstallerConfigTemplate",
+			},
+			want: infrav1.GroupVersion.WithKind("K8sInstallerConfigTemplate"),
+		},
+		{
+			name: "BYOH ref at v1beta2",
+			ref: &corev1.ObjectReference{
+				APIVersion: infrav1.GroupVersion.String(),
+				Kind:       "K8sInstallerConfigTemplate",
+			},
+			want: infrav1.GroupVersion.WithKind("K8sInstallerConfigTemplate"),
+		},
+		{
+			name: "ref in another group",
+			ref: &corev1.ObjectReference{
+				APIVersion: "example.com/v1alpha1",
+				Kind:       "OtherInstallerTemplate",
+			},
+			want: schema.GroupVersionKind{
+				Group:   "example.com",
+				Version: "v1alpha1",
+				Kind:    "OtherInstallerTemplate",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := installerRefGVK(tc.ref)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestByoMachineReconciler_createInstallerConfig_legacyRefVersion(t *testing.T) {
+	template := &infrav1.K8sInstallerConfigTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "template", Namespace: hostSecretsNamespace},
+		Spec: infrav1.K8sInstallerConfigTemplateSpec{
+			Template: infrav1.K8sInstallerConfigTemplateResource{
+				Spec: infrav1.K8sInstallerConfigSpec{
+					BundleRepo: "example.com/bundles",
+					BundleType: "k8s",
+				},
+			},
+		},
+	}
+	r, c, _ := hostSecretsReconciler(t, false, template)
+	scope, _ := hostSecretsMachineScope("m1", "m1-bootstrap", false, nil)
+	scope.Machine.Spec.Version = "v1.33.1"
+	scope.ByoMachine.Spec.InstallerRef = &corev1.ObjectReference{
+		APIVersion: infrav1.GroupVersion.Group + "/v1beta1",
+		Kind:       "K8sInstallerConfigTemplate",
+		Namespace:  hostSecretsNamespace,
+		Name:       template.Name,
+	}
+
+	err := r.createInstallerConfig(t.Context(), scope)
+	require.NoError(t, err)
+
+	got, err := r.getInstallerConfig(t.Context(), scope.ByoMachine)
+	require.NoError(t, err)
+	assert.Equal(t, infrav1.GroupVersion.WithKind("K8sInstallerConfig"), got.GroupVersionKind())
+
+	config := &infrav1.K8sInstallerConfig{}
+	err = c.Get(t.Context(), client.ObjectKey{Namespace: hostSecretsNamespace, Name: "m1"}, config)
+	require.NoError(t, err)
+	assert.Equal(t, template.Spec.Template.Spec, config.Spec)
 }

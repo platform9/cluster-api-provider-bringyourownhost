@@ -111,7 +111,7 @@ func TestInstallerConfigGVK_TemplateSuffixStripped(t *testing.T) {
 	// the schema.GroupVersionKind set/get round trip that logic relies on.
 	templateGVK := schema.GroupVersionKind{
 		Group:   "infrastructure.cluster.x-k8s.io",
-		Version: "v1beta1",
+		Version: "v1beta2",
 		Kind:    "K8sInstallerConfigTemplate",
 	}
 
@@ -122,7 +122,7 @@ func TestInstallerConfigGVK_TemplateSuffixStripped(t *testing.T) {
 
 	assert.Equal(t, schema.GroupVersionKind{
 		Group:   "infrastructure.cluster.x-k8s.io",
-		Version: "v1beta1",
+		Version: "v1beta2",
 		Kind:    testK8sInstallerConfigKind,
 	}, installerConfig.GroupVersionKind())
 }

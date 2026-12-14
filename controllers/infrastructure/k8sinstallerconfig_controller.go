@@ -282,7 +282,7 @@ func (r *K8sInstallerConfigReconciler) ByoMachineToK8sInstallerConfigMapFunc(ctx
 	m.GetObjectKind().SetGroupVersionKind(infrav1.GroupVersion.WithKind("ByoMachine"))
 
 	result := []ctrl.Request{}
-	if m.Spec.InstallerRef != nil && m.Spec.InstallerRef.GroupVersionKind() == infrav1.GroupVersion.WithKind("K8sInstallerConfigTemplate") {
+	if m.Spec.InstallerRef != nil && installerRefGVK(m.Spec.InstallerRef).GroupKind() == infrav1.GroupVersion.WithKind("K8sInstallerConfigTemplate").GroupKind() {
 		configList := &infrav1.K8sInstallerConfigList{}
 		if err := r.List(ctx, configList, client.InNamespace(m.Namespace)); err != nil {
 			logger.Error(err, "failed to list K8sInstallerConfig")

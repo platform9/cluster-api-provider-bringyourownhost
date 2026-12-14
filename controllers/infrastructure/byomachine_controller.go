@@ -990,9 +990,20 @@ func (r *ByoMachineReconciler) getUnstructured(ctx context.Context, gvk schema.G
 	return obj, nil
 }
 
+// installerRefGVK returns the GVK to read the object an installer ref points at.
+// A ref in the BYOH group may record an API version that is no longer served, so it
+// resolves to the served version. Refs in other groups are used as written.
+func installerRefGVK(ref *corev1.ObjectReference) schema.GroupVersionKind {
+	gvk := ref.GroupVersionKind()
+	if gvk.Group == infrav1.GroupVersion.Group {
+		gvk.Version = infrav1.GroupVersion.Version
+	}
+	return gvk
+}
+
 func (r *ByoMachineReconciler) getInstallerConfig(ctx context.Context, byoMachine *infrav1.ByoMachine) (*unstructured.Unstructured, error) {
 	installerConfig := &unstructured.Unstructured{}
-	gvk := byoMachine.Spec.InstallerRef.GroupVersionKind()
+	gvk := installerRefGVK(byoMachine.Spec.InstallerRef)
 	gvk.Kind = strings.ReplaceAll(gvk.Kind, "Template", "")
 	installerConfig.SetGroupVersionKind(gvk)
 	installerConfigName := client.ObjectKey{
@@ -1014,7 +1025,7 @@ func (r *ByoMachineReconciler) createInstallerConfig(ctx context.Context, machin
 	_, err = r.getInstallerConfig(ctx, machineScope.ByoMachine)
 	if err != nil && apierrors.IsNotFound(err) {
 		template := &unstructured.Unstructured{}
-		template.SetGroupVersionKind(machineScope.ByoMachine.Spec.InstallerRef.GroupVersionKind())
+		template.SetGroupVersionKind(installerRefGVK(machineScope.ByoMachine.Spec.InstallerRef))
 		installerTemplateName := client.ObjectKey{
 			Namespace: machineScope.ByoMachine.Spec.InstallerRef.Namespace,
 			Name:      machineScope.ByoMachine.Spec.InstallerRef.Name,
