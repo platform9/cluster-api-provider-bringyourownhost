@@ -105,7 +105,8 @@ If someone wants to implement their own installer controller then they need to f
 
 ### Upgrading from v1beta1
 
-- Management cluster: upgrade in place. The CRDs keep an unserved `v1beta1` stub for one release, and a leader-elected migrator in the manager rewrites existing objects as `v1beta2` and sets each CRD's `storedVersions` to `[v1beta2]`.
+- Management cluster: upgrade in place. The CRDs keep an unserved `v1beta1` stub, which ships in the 2027.4 series and is removed in the next series. A leader-elected migrator in the manager rewrites existing objects as `v1beta2`, moves owner references to BYOH objects onto `v1beta2`, and sets each CRD's `storedVersions` to `[v1beta2]`.
+- After applying the CRDs, check that `spec.conversion.strategy` is `None` on `byohosts`, `byoclusters` and `byoclustertemplates`, for example with `kubectl get crd byohosts.infrastructure.cluster.x-k8s.io -o jsonpath='{.spec.conversion.strategy}'`.
 - Hosts: old host agents speak `v1beta1`, which is no longer served, and agent self-upgrade cannot cross this boundary. Re-onboard each host with the new agent (see [byohctl](./docs/byohctl.md)).
 
 ## Supported OS and Kubernetes versions
