@@ -148,3 +148,11 @@ const (
 	// ByoClusterNotProvisionedReason is the reason on Ready when the ByoCluster is not provisioned yet.
 	ByoClusterNotProvisionedReason = "NotProvisioned"
 )
+
+// Reasons set by the storage migration from v1beta1.
+const (
+	// MigratedFromV1beta1Reason is the reason on a condition that was stored
+	// as v1beta1 without one. The condition keeps its type and status until
+	// its controller next writes it.
+	MigratedFromV1beta1Reason = "MigratedFromV1beta1"
+)

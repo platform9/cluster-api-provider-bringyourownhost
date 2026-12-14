@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -25,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,18 +47,24 @@ const (
 	agentUpgrade = "byohostagentupgrades.infrastructure.cluster.x-k8s.io"
 	waitTimeout  = 30 * time.Second
 	waitTick     = 200 * time.Millisecond
+
+	secretWithBYOHOwner  = "byoh-install-installer"
+	secretWithOtherOwner = "other-owner"
 )
+
+// otherOwner is an owner reference to another provider's kind in the BYOH
+// API group, which the migrator must leave alone.
+var otherOwner = metav1.OwnerReference{
+	APIVersion: legacyGroup + "/v1beta1",
+	Kind:       "OpenStackMachine",
+	Name:       "other",
+	UID:        "other-uid",
+}
 
 func TestCleanLegacyFields_DropsLegacyFields(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": kindByoCluster,
 		"status": map[string]any{
-			"conditions": []any{
-				map[string]any{
-					"type":   "A",
-					"status": "True",
-				},
-			},
 			"ready": true,
 			"failureDomains": map[string]any{
 				"az1": map[string]any{"controlPlane": true},
@@ -70,22 +78,28 @@ func TestCleanLegacyFields_DropsLegacyFields(t *testing.T) {
 	assert.Equal(t, map[string]any{}, obj.Object["status"])
 }
 
-func TestCleanLegacyFields_KeepsConditionsWithReason(t *testing.T) {
+func TestCleanLegacyFields_KeepsReasonlessConditions(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": kindByoHost,
 		"status": map[string]any{
 			"conditions": []any{
 				map[string]any{
-					"type":    "A",
-					"status":  "True",
-					"reason":  "",
-					"message": "",
+					"type":               "A",
+					"status":             "True",
+					"reason":             "",
+					"message":            "",
+					"lastTransitionTime": "2026-01-01T00:00:00Z",
 				},
 				map[string]any{
-					"type":    "B",
-					"status":  "False",
-					"reason":  "R",
-					"message": "m",
+					"type":   "B",
+					"status": "True",
+				},
+				map[string]any{
+					"type":               "C",
+					"status":             "False",
+					"reason":             "R",
+					"message":            "m",
+					"lastTransitionTime": "2026-01-01T00:00:00Z",
 				},
 			},
 		},
@@ -96,10 +110,25 @@ func TestCleanLegacyFields_KeepsConditionsWithReason(t *testing.T) {
 	assert.True(t, changed)
 	want := []any{
 		map[string]any{
-			"type":    "B",
-			"status":  "False",
-			"reason":  "R",
-			"message": "m",
+			"type":               "A",
+			"status":             "True",
+			"reason":             infrav1.MigratedFromV1beta1Reason,
+			"message":            "",
+			"lastTransitionTime": "2026-01-01T00:00:00Z",
+		},
+		map[string]any{
+			"type":               "B",
+			"status":             "True",
+			"reason":             infrav1.MigratedFromV1beta1Reason,
+			"message":            "",
+			"lastTransitionTime": "1970-01-01T00:00:00Z",
+		},
+		map[string]any{
+			"type":               "C",
+			"status":             "False",
+			"reason":             "R",
+			"message":            "m",
+			"lastTransitionTime": "2026-01-01T00:00:00Z",
 		},
 	}
 	assert.Equal(t, want, obj.Object["status"].(map[string]any)["conditions"])
@@ -215,10 +244,11 @@ func TestCleanLegacyFields_NoopOnCleanObject(t *testing.T) {
 				"status": map[string]any{
 					"conditions": []any{
 						map[string]any{
-							"type":    "Ready",
-							"status":  "True",
-							"reason":  "Ready",
-							"message": "",
+							"type":               "Ready",
+							"status":             "True",
+							"reason":             "Ready",
+							"message":            "",
+							"lastTransitionTime": "2026-01-01T00:00:00Z",
 						},
 					},
 					"failureDomains": []any{
@@ -238,6 +268,77 @@ func TestCleanLegacyFields_NoopOnCleanObject(t *testing.T) {
 
 			assert.False(t, changed)
 			assert.Equal(t, before, obj)
+		})
+	}
+}
+
+func TestMigrateOwnerReferences(t *testing.T) {
+	ref := func(apiVersion, kind string) metav1.OwnerReference {
+		return metav1.OwnerReference{
+			APIVersion: apiVersion,
+			Kind:       kind,
+			Name:       "owner",
+			UID:        "uid",
+		}
+	}
+	testCases := []struct {
+		name        string
+		refs        []metav1.OwnerReference
+		want        []metav1.OwnerReference
+		wantChanged bool
+	}{
+		{
+			name:        "BYOH owner at v1beta1",
+			refs:        []metav1.OwnerReference{ref(legacyGroup+"/v1beta1", kindByoMachine)},
+			want:        []metav1.OwnerReference{ref(infrav1.GroupVersion.String(), kindByoMachine)},
+			wantChanged: true,
+		},
+		{
+			name: "BYOH owner at v1beta1 among other owners",
+			refs: []metav1.OwnerReference{
+				ref("cluster.x-k8s.io/v1beta1", "Machine"),
+				ref(legacyGroup+"/v1beta1", "K8sInstallerConfig"),
+			},
+			want: []metav1.OwnerReference{
+				ref("cluster.x-k8s.io/v1beta1", "Machine"),
+				ref(infrav1.GroupVersion.String(), "K8sInstallerConfig"),
+			},
+			wantChanged: true,
+		},
+		{
+			name:        "BYOH owner at v1beta2",
+			refs:        []metav1.OwnerReference{ref(infrav1.GroupVersion.String(), kindByoMachine)},
+			want:        []metav1.OwnerReference{ref(infrav1.GroupVersion.String(), kindByoMachine)},
+			wantChanged: false,
+		},
+		{
+			name:        "other provider's kind in the infrastructure group",
+			refs:        []metav1.OwnerReference{ref(legacyGroup+"/v1beta1", "OpenStackMachine")},
+			want:        []metav1.OwnerReference{ref(legacyGroup+"/v1beta1", "OpenStackMachine")},
+			wantChanged: false,
+		},
+		{
+			name:        "BYOH kind name in another group",
+			refs:        []metav1.OwnerReference{ref("example.com/v1beta1", kindByoMachine)},
+			want:        []metav1.OwnerReference{ref("example.com/v1beta1", kindByoMachine)},
+			wantChanged: false,
+		},
+		{
+			name:        "no owners",
+			refs:        nil,
+			want:        nil,
+			wantChanged: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			obj := &metav1.ObjectMeta{OwnerReferences: tc.refs}
+
+			changed := migrateOwnerReferences(obj)
+
+			assert.Equal(t, tc.wantChanged, changed)
+			assert.Equal(t, tc.want, obj.OwnerReferences)
 		})
 	}
 }
@@ -343,6 +444,68 @@ func TestMigrateObject_RetriesOnConflict(t *testing.T) {
 	assert.NotEqual(t, "stale", updated[1], "the retry should use the object read again")
 }
 
+func TestMigrateDependent_RetriesOnConflict(t *testing.T) {
+	stored := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:       nsA,
+			Name:            secretWithBYOHOwner,
+			OwnerReferences: []metav1.OwnerReference{legacyOwner("K8sInstallerConfig", "installer")},
+		},
+	}
+	var patched []string
+	c := fake.NewClientBuilder().
+		WithScheme(newScheme(t)).
+		WithObjects(stored).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
+				patched = append(patched, obj.GetResourceVersion())
+				if len(patched) == 1 {
+					return apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, obj.GetName(), nil)
+				}
+				return cl.Patch(ctx, obj, p, opts...)
+			},
+		}).
+		Build()
+	m := &Migrator{
+		Reader: c,
+		Client: c,
+	}
+	stale := &metav1.PartialObjectMetadata{ObjectMeta: *stored.ObjectMeta.DeepCopy()}
+	stale.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("Secret"))
+	stale.SetResourceVersion("stale")
+
+	err := m.migrateDependent(context.Background(), stale)
+
+	require.NoError(t, err)
+	require.Len(t, patched, 2)
+	assert.Equal(t, "stale", patched[0])
+	assert.NotEqual(t, "stale", patched[1], "the retry should use the object read again")
+	got := &corev1.Secret{}
+	err = c.Get(context.Background(), client.ObjectKeyFromObject(stored), got)
+	require.NoError(t, err)
+	assert.Equal(t, []metav1.OwnerReference{migratedOwner("K8sInstallerConfig", "installer")}, got.OwnerReferences)
+}
+
+func TestMigrateDependent_NotFoundIsSkipped(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(newScheme(t)).Build()
+	m := &Migrator{
+		Reader: c,
+		Client: c,
+	}
+	gone := &metav1.PartialObjectMetadata{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace:       nsA,
+			Name:            "gone",
+			OwnerReferences: []metav1.OwnerReference{legacyOwner("K8sInstallerConfig", "installer")},
+		},
+	}
+	gone.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("Secret"))
+
+	err := m.migrateDependent(context.Background(), gone)
+
+	require.NoError(t, err)
+}
+
 func TestBYOHCRDs_MatchCRDBases(t *testing.T) {
 	crds := readCRDs(t, finalCRDDir)
 	want := make([]CRD, 0, len(crds))
@@ -400,9 +563,10 @@ func TestRun_IsIdempotent(t *testing.T) {
 		},
 	})
 	second := &Migrator{
-		Reader: base,
-		Client: counting,
-		CRDs:   BYOHCRDs,
+		Reader:     base,
+		Client:     counting,
+		CRDs:       BYOHCRDs,
+		Dependents: DependentKinds,
 	}
 
 	err = second.Start(t.Context())
@@ -478,7 +642,8 @@ func TestRun_MigratesTerminatingObject(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, got.DeletionTimestamp)
 	assert.Equal(t, []string{"test.byoh/hold"}, got.Finalizers)
-	assert.Empty(t, got.Status.Conditions)
+	want := []metav1.Condition{migratedCondition(infrav1.BYOHostReady, metav1.ConditionTrue)}
+	assert.Equal(t, want, got.Status.Conditions)
 	assertStoredAtV1beta2(t, env, c)
 }
 
@@ -547,9 +712,10 @@ func withUnservedV1beta1(crd *apiextensionsv1.CustomResourceDefinition) {
 
 func newMigrator(c client.Client) *Migrator {
 	return &Migrator{
-		Reader: c,
-		Client: c,
-		CRDs:   BYOHCRDs,
+		Reader:     c,
+		Client:     c,
+		CRDs:       BYOHCRDs,
+		Dependents: DependentKinds,
 	}
 }
 
@@ -742,6 +908,36 @@ func newObject(kind, namespace, name string) *unstructured.Unstructured {
 	return obj
 }
 
+// migratedCondition is the condition the migrator makes of a legacy condition
+// with no reason, created by legacyCondition.
+func migratedCondition(condType string, status metav1.ConditionStatus) metav1.Condition {
+	return metav1.Condition{
+		Type:    condType,
+		Status:  status,
+		Reason:  infrav1.MigratedFromV1beta1Reason,
+		Message: "",
+		// metav1.Time decodes into the local time zone.
+		LastTransitionTime: metav1.NewTime(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).Local()),
+	}
+}
+
+// legacyOwner is an owner reference to the BYOH object kind/name at v1beta1.
+func legacyOwner(kind, name string) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: legacyGroup + "/v1beta1",
+		Kind:       kind,
+		Name:       name,
+		UID:        types.UID(name + "-uid"),
+	}
+}
+
+// migratedOwner is legacyOwner(kind, name) after the migration.
+func migratedOwner(kind, name string) metav1.OwnerReference {
+	owner := legacyOwner(kind, name)
+	owner.APIVersion = infrav1.GroupVersion.String()
+	return owner
+}
+
 func legacyCondition(condType, status, reason, message string) map[string]any {
 	cond := map[string]any{
 		"type":               condType,
@@ -815,12 +1011,28 @@ func createLegacyObjects(t *testing.T, cfg *rest.Config) {
 		},
 		"conditions": []any{legacyCondition("Ready", "True", "", "")},
 	})
-	createWithStatus(t, c, legacy("K8sInstallerConfig", nsA, "installer", map[string]any{
+	installer := legacy("K8sInstallerConfig", nsA, "installer", map[string]any{
 		"bundleRepo": "repo",
 		"bundleType": "k8s",
-	}), map[string]any{
+	})
+	installer.SetOwnerReferences([]metav1.OwnerReference{legacyOwner(kindByoMachine, "machine")})
+	createWithStatus(t, c, installer, map[string]any{
 		"ready": true,
 	})
+	for name, owner := range map[string]metav1.OwnerReference{
+		secretWithBYOHOwner:  legacyOwner("K8sInstallerConfig", "installer"),
+		secretWithOtherOwner: otherOwner,
+	} {
+		secret := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:       nsA,
+				Name:            name,
+				OwnerReferences: []metav1.OwnerReference{owner},
+			},
+		}
+		err := c.Create(t.Context(), secret)
+		require.NoError(t, err)
+	}
 	// Typed v1beta1 clients serialize an unset template metadata as {}.
 	err := c.Create(t.Context(), legacy(kindByoClusterTemplate, nsA, "template", map[string]any{
 		"template": map[string]any{
@@ -846,24 +1058,34 @@ func assertObjectsMigrated(t *testing.T, c client.Client) {
 	t.Helper()
 	ctx := t.Context()
 
-	wantStale := []metav1.Condition{{
+	stale := metav1.Condition{
 		Type:    "Stale",
 		Status:  metav1.ConditionFalse,
 		Reason:  "R",
 		Message: "",
 		// metav1.Time decodes into the local time zone.
 		LastTransitionTime: metav1.NewTime(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).Local()),
-	}}
+	}
+	wantHost := []metav1.Condition{
+		migratedCondition(infrav1.AgentConnected, metav1.ConditionTrue),
+		migratedCondition(infrav1.K8sComponentsInstallationSucceeded, metav1.ConditionTrue),
+		stale,
+	}
+	wantMachine := []metav1.Condition{
+		migratedCondition(infrav1.BYOHostReady, metav1.ConditionTrue),
+		migratedCondition(infrav1.K8sNodeBootstrapSucceeded, metav1.ConditionTrue),
+		stale,
+	}
 	for _, ns := range []string{nsA, nsB} {
 		host := &infrav1.ByoHost{}
 		err := c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "host"}, host)
 		require.NoError(t, err)
-		assert.Equal(t, wantStale, host.Status.Conditions)
+		assert.Equal(t, wantHost, host.Status.Conditions)
 
 		machine := &infrav1.ByoMachine{}
 		err = c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "machine"}, machine)
 		require.NoError(t, err)
-		assert.Equal(t, wantStale, machine.Status.Conditions)
+		assert.Equal(t, wantMachine, machine.Status.Conditions)
 
 		raw := newObject(kindByoMachine, ns, "machine")
 		err = c.Get(ctx, client.ObjectKeyFromObject(raw), raw)
@@ -876,13 +1098,23 @@ func assertObjectsMigrated(t *testing.T, c client.Client) {
 	cluster := &infrav1.ByoCluster{}
 	err := c.Get(ctx, client.ObjectKey{Namespace: nsA, Name: "cluster"}, cluster)
 	require.NoError(t, err)
-	assert.Empty(t, cluster.Status.Conditions)
+	assert.Equal(t, []metav1.Condition{migratedCondition("Ready", metav1.ConditionTrue)}, cluster.Status.Conditions)
 	assert.Empty(t, cluster.Status.FailureDomains)
 
 	installer := &infrav1.K8sInstallerConfig{}
 	err = c.Get(ctx, client.ObjectKey{Namespace: nsA, Name: "installer"}, installer)
 	require.NoError(t, err)
 	assert.True(t, installer.Status.Ready)
+	assert.Equal(t, []metav1.OwnerReference{migratedOwner(kindByoMachine, "machine")}, installer.OwnerReferences)
+
+	secret := &corev1.Secret{}
+	err = c.Get(ctx, client.ObjectKey{Namespace: nsA, Name: secretWithBYOHOwner}, secret)
+	require.NoError(t, err)
+	assert.Equal(t, []metav1.OwnerReference{migratedOwner("K8sInstallerConfig", "installer")}, secret.OwnerReferences)
+
+	err = c.Get(ctx, client.ObjectKey{Namespace: nsA, Name: secretWithOtherOwner}, secret)
+	require.NoError(t, err)
+	assert.Equal(t, []metav1.OwnerReference{otherOwner}, secret.OwnerReferences)
 
 	template := newObject(kindByoClusterTemplate, nsA, "template")
 	err = c.Get(ctx, client.ObjectKeyFromObject(template), template)

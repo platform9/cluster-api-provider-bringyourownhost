@@ -341,9 +341,10 @@ func main() {
 	// The migrator runs as a runnable rather than before mgr.Start because its
 	// ByoHost writes go through this manager's own validating webhook.
 	if err := mgr.Add(&migration.Migrator{
-		Reader: mgr.GetAPIReader(),
-		Client: mgr.GetClient(),
-		CRDs:   migration.BYOHCRDs,
+		Reader:     mgr.GetAPIReader(),
+		Client:     mgr.GetClient(),
+		CRDs:       migration.BYOHCRDs,
+		Dependents: migration.DependentKinds,
 	}); err != nil {
 		setupLog.Error(err, "unable to set up storage migration")
 		os.Exit(1)
