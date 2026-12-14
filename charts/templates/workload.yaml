@@ -7,7 +7,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
     clusterctl.cluster.x-k8s.io/move: ""
   name: byohosts.infrastructure.cluster.x-k8s.io
 spec:
@@ -458,7 +458,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: byohostagentupgrades.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -709,7 +709,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: byomachines.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -939,7 +939,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: byoclusters.infrastructure.cluster.x-k8s.io
 spec:
   conversion:
@@ -1129,7 +1129,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: byomachinetemplates.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -1285,7 +1285,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -1436,7 +1436,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -1589,7 +1589,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
   name: byoclustertemplates.infrastructure.cluster.x-k8s.io
 spec:
   conversion:
@@ -1713,7 +1713,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta2
+    cluster.x-k8s.io/v1beta2: v1beta2
     clusterctl.cluster.x-k8s.io/move: ""
   name: k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
 spec:

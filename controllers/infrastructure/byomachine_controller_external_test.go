@@ -509,7 +509,18 @@ var _ = Describe("Controllers/ByomachineController", func() {
 
 			})
 
-			It("should mark BYOHostReady as False when byomachine is paused", func() {
+			It("should set Paused and leave BYOHostReady and Ready untouched when byomachine is paused", func() {
+				// Attach the host first; the outcome of this reconcile is not under test.
+				_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
+				WaitForObjectToBeUpdatedInCache(ctx, byoHost, func(object client.Object) bool {
+					return object.(*infrastructurev1beta1.ByoHost).Status.MachineRef != nil
+				})
+
+				beforePause := &infrastructurev1beta1.ByoMachine{}
+				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, beforePause)).To(Succeed())
+				hostReadyBefore := conditions.Get(beforePause, infrastructurev1beta1.BYOHostReady)
+				readyBefore := conditions.Get(beforePause, clusterv1.ReadyCondition)
+
 				ph, err := patch.NewHelper(byoMachine, k8sClientUncached)
 				Expect(err).ShouldNot(HaveOccurred())
 
@@ -531,12 +542,35 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
 
-				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
-				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.ClusterOrResourcePausedReason))
+				pausedCondition := conditions.Get(createdByoMachine, clusterv1.PausedCondition)
+				Expect(pausedCondition).NotTo(BeNil())
+				Expect(pausedCondition.Status).To(Equal(metav1.ConditionTrue))
+				Expect(conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)).To(Equal(hostReadyBefore))
+				Expect(conditions.Get(createdByoMachine, clusterv1.ReadyCondition)).To(Equal(readyBefore))
+
+				pausedHost := &infrastructurev1beta1.ByoHost{}
+				Expect(k8sClientUncached.Get(ctx, byoHostLookupKey, pausedHost)).To(Succeed())
+				Expect(pausedHost.Annotations).To(HaveKey(clusterv1.PausedAnnotation))
+
+				// Unpause.
+				ph, err = patch.NewHelper(createdByoMachine, k8sClientUncached)
+				Expect(err).ShouldNot(HaveOccurred())
+				delete(createdByoMachine.Annotations, clusterv1.PausedAnnotation)
+				Expect(ph.Patch(ctx, createdByoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
+				WaitForObjectToBeUpdatedInCache(ctx, byoMachine, func(object client.Object) bool {
+					return !annotations.HasPaused(object.(*infrastructurev1beta1.ByoMachine))
+				})
+
+				_, _ = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
+
+				unpaused := &infrastructurev1beta1.ByoMachine{}
+				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, unpaused)).To(Succeed())
+				unpausedCondition := conditions.Get(unpaused, clusterv1.PausedCondition)
+				Expect(unpausedCondition).NotTo(BeNil())
+				Expect(unpausedCondition.Status).To(Equal(metav1.ConditionFalse))
 			})
 
-			It("should mark BYOHostReady as False when cluster is paused", func() {
+			It("should set Paused and leave BYOHostReady unset when cluster is paused", func() {
 				pausedCluster := builder.Cluster(defaultNamespace, "paused-cluster").
 					WithPausedField(true).
 					WithInfrastructureRef(byoCluster).
@@ -565,9 +599,11 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				err = k8sClientUncached.Get(ctx, pausedByoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
 
-				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
-				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.ClusterOrResourcePausedReason))
+				pausedCondition := conditions.Get(createdByoMachine, clusterv1.PausedCondition)
+				Expect(pausedCondition).NotTo(BeNil())
+				Expect(pausedCondition.Status).To(Equal(metav1.ConditionTrue))
+				Expect(conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)).To(BeNil())
+				Expect(conditions.Get(createdByoMachine, clusterv1.ReadyCondition)).To(BeNil())
 
 				Expect(k8sClientUncached.Delete(ctx, pausedCluster)).Should(Succeed())
 				Expect(k8sClientUncached.Delete(ctx, pausedMachine)).Should(Succeed())

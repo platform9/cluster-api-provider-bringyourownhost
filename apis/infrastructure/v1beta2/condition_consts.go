@@ -139,12 +139,3 @@ const (
 	// write every HeartbeatTimeoutPeriod even while steadily disconnected.
 	HeartbeatTimeoutReason = "HeartbeatTimeout"
 )
-
-// Reasons common to all Byo Resources
-const (
-
-	// ClusterOrResourcePausedReason indicates that either
-	// Spec.Paused field on the cluster is set to true
-	// or the resource is marked with Paused annotation
-	ClusterOrResourcePausedReason = "ClusterOrResourcePaused"
-)

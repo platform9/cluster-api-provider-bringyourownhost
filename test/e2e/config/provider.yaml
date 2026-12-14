@@ -68,7 +68,7 @@ providers:
   - name: byoh
     type: InfrastructureProvider
     versions:
-      - name: v0.5.0
+      - name: v2027.4.99
         # Use manifest from source files
         value: ../../../config/default
         type: kustomize

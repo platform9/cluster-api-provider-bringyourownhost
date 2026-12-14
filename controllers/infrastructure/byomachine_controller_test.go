@@ -625,7 +625,7 @@ func TestByoMachineReconciler_Reconcile_severalAttachedHosts(t *testing.T) {
 					},
 				})
 			}
-			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithStatusSubresource(&infrav1.ByoMachine{}).Build()
 			r := &ByoMachineReconciler{
 				Client:    c,
 				APIReader: c,

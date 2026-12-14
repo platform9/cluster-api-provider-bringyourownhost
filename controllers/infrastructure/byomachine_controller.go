@@ -45,6 +45,7 @@ import (
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/annotations"
+	"sigs.k8s.io/cluster-api/util/paused"
 )
 
 const (
@@ -151,11 +152,31 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
-	helper, _ := patch.NewHelper(byoMachine, r.Client)
+	// EnsurePausedCondition patches the object itself, so it runs before the deferred
+	// patch helper takes its snapshot. Otherwise the two patches would diff against each other.
+	// The returned requeue flag is ignored: the call updates byoMachine in place, so this
+	// reconcile can proceed instead of waiting for the event its own patch produces.
+	isPaused, _, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, byoMachine)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	helper, err := patch.NewHelper(byoMachine, r.Client)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("init patch helper for ByoMachine %s/%s: %w", byoMachine.Namespace, byoMachine.Name, err)
+	}
 	defer func() {
-		if err = helper.Patch(ctx, byoMachine, patch.WithOwnedConditions{Conditions: []string{infrav1.BYOHostReady}}); err != nil && reterr == nil {
-			logger.Error(err, "failed to patch byomachine")
-			reterr = err
+		// A paused machine keeps the Ready it had before it was paused.
+		if !isPaused {
+			if readyErr := setByoMachineReady(byoMachine); readyErr != nil && reterr == nil {
+				reterr = readyErr
+				return
+			}
+		}
+		ownedConditions := []string{infrav1.BYOHostReady, clusterv1.ReadyCondition, clusterv1.PausedCondition}
+		if patchErr := helper.Patch(ctx, byoMachine, patch.WithOwnedConditions{Conditions: ownedConditions}); patchErr != nil && reterr == nil {
+			logger.Error(patchErr, "failed to patch byomachine")
+			reterr = patchErr
 		}
 	}()
 
@@ -190,18 +211,13 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Return early if the object or Cluster is paused
-	if annotations.IsPaused(cluster, byoMachine) {
+	if isPaused {
 		logger.Info("byoMachine or linked Cluster is marked as paused. Won't reconcile")
 		if machineScope.ByoHost != nil {
 			if err = r.setPausedConditionForByoHost(ctx, machineScope, true); err != nil {
 				logger.Error(err, "cannot set paused annotation for byohost")
 			}
 		}
-		conditions.Set(byoMachine, metav1.Condition{
-			Type:   infrav1.BYOHostReady,
-			Status: metav1.ConditionFalse,
-			Reason: infrav1.ClusterOrResourcePausedReason,
-		})
 		return ctrl.Result{}, nil
 	}
 

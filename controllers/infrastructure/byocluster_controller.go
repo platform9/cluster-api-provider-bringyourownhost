@@ -23,8 +23,8 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	clusterutilv1 "sigs.k8s.io/cluster-api/util"
-	"sigs.k8s.io/cluster-api/util/annotations"
 	"sigs.k8s.io/cluster-api/util/patch"
+	"sigs.k8s.io/cluster-api/util/paused"
 )
 
 // DefaultAPIEndpointPort default port for the API endpoint
@@ -70,9 +70,16 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		logger.Info("Waiting for Cluster Controller to set OwnerRef on ByoCluster")
 		return reconcile.Result{}, nil
 	}
-	if annotations.IsPaused(cluster, byoCluster) {
-		logger.V(4).Info("ByoCluster %s/%s linked to a cluster that is paused",
-			byoCluster.Namespace, byoCluster.Name)
+
+	// EnsurePausedCondition patches the object itself, so it runs before the deferred
+	// patch helper takes its snapshot. Otherwise the two patches would diff against each other.
+	// The returned requeue flag is ignored: the call updates byoCluster in place, so this
+	// reconcile can proceed instead of waiting for the event its own patch produces.
+	isPaused, _, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, byoCluster)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if isPaused {
 		return reconcile.Result{}, nil
 	}
 
@@ -108,7 +115,9 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 }
 
 func patchByoCluster(ctx context.Context, patchHelper *patch.Helper, byoCluster *infrav1.ByoCluster) error {
-	return patchHelper.Patch(ctx, byoCluster)
+	setByoClusterReady(byoCluster)
+	ownedConditions := []string{clusterv1.ReadyCondition, clusterv1.PausedCondition}
+	return patchHelper.Patch(ctx, byoCluster, patch.WithOwnedConditions{Conditions: ownedConditions})
 }
 
 // GetByoMachinesInCluster gets a cluster's ByoMachine resources.
