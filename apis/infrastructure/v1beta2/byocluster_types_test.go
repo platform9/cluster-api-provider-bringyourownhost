@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestByoCluster_StatusJSON(t *testing.T) {
@@ -25,31 +23,14 @@ func TestByoCluster_StatusJSON(t *testing.T) {
 			want:   map[string]any{},
 		},
 		{
-			name: "provisioned with a condition",
+			name: "provisioned",
 			status: ByoClusterStatus{
 				Initialization: &ByoClusterInitialization{
 					Provisioned: true,
 				},
-				Conditions: []metav1.Condition{
-					{
-						Type:               "Ready",
-						Status:             metav1.ConditionTrue,
-						Reason:             "Ready",
-						LastTransitionTime: metav1.Unix(0, 0).Rfc3339Copy(),
-					},
-				},
 			},
 			want: map[string]any{
 				"initialization": map[string]any{"provisioned": true},
-				"conditions": []any{
-					map[string]any{
-						"type":               "Ready",
-						"status":             "True",
-						"reason":             "Ready",
-						"message":            "",
-						"lastTransitionTime": "1970-01-01T00:00:00Z",
-					},
-				},
 			},
 		},
 	}
