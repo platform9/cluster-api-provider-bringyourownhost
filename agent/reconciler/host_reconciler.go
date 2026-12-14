@@ -518,7 +518,7 @@ func (r *HostReconciler) hostCleanUp(ctx context.Context, byoHost *infrastructur
 	syncInstallAnnotations(byoHost)
 
 	// Guard kubeadm reset behind the installation condition — only run if k8s was installed.
-	// MarkFalse immediately after reset so retries skip reset and only retry the uninstall script.
+	// Set the condition False right after reset so retries skip reset and only retry the uninstall script.
 	k8sComponentsInstallationSucceeded := conditions.Get(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
 	if k8sComponentsInstallationSucceeded != nil && k8sComponentsInstallationSucceeded.Status == metav1.ConditionTrue {
 		err := r.resetNode(ctx, byoHost)
