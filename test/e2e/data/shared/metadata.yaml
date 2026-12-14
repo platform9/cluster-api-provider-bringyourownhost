@@ -45,6 +45,3 @@ releaseSeries:
   - major: 1
     minor: 0
     contract: v1beta1
-  - major: 2027
-    minor: 4
-    contract: v1beta2

@@ -13,13 +13,6 @@ import (
 	infrav1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 )
 
-const (
-	// ByoClusterProvisionedReason is the Ready reason of a provisioned ByoCluster.
-	ByoClusterProvisionedReason = "Provisioned"
-	// ByoClusterNotProvisionedReason is the Ready reason of a ByoCluster that is not provisioned yet.
-	ByoClusterNotProvisionedReason = "NotProvisioned"
-)
-
 // setByoMachineReady summarizes the ByoMachine conditions into Ready. A missing BYOHostReady
 // condition yields Ready Unknown.
 func setByoMachineReady(m *infrav1.ByoMachine) error {
@@ -36,12 +29,12 @@ func setByoClusterReady(c *infrav1.ByoCluster) {
 	cond := metav1.Condition{
 		Type:               clusterv1.ReadyCondition,
 		Status:             metav1.ConditionFalse,
-		Reason:             ByoClusterNotProvisionedReason,
+		Reason:             infrav1.ByoClusterNotProvisionedReason,
 		ObservedGeneration: c.Generation,
 	}
 	if c.Status.Initialization != nil && c.Status.Initialization.Provisioned {
 		cond.Status = metav1.ConditionTrue
-		cond.Reason = ByoClusterProvisionedReason
+		cond.Reason = infrav1.ByoClusterProvisionedReason
 	}
 	conditions.Set(c, cond)
 }

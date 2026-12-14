@@ -73,18 +73,18 @@ func TestSetByoClusterReady(t *testing.T) {
 			name:       "provisioned",
 			init:       &infrav1.ByoClusterInitialization{Provisioned: true},
 			wantStatus: metav1.ConditionTrue,
-			wantReason: ByoClusterProvisionedReason,
+			wantReason: infrav1.ByoClusterProvisionedReason,
 		},
 		{
 			name:       "initialization nil",
 			wantStatus: metav1.ConditionFalse,
-			wantReason: ByoClusterNotProvisionedReason,
+			wantReason: infrav1.ByoClusterNotProvisionedReason,
 		},
 		{
 			name:       "provisioned false",
 			init:       &infrav1.ByoClusterInitialization{},
 			wantStatus: metav1.ConditionFalse,
-			wantReason: ByoClusterNotProvisionedReason,
+			wantReason: infrav1.ByoClusterNotProvisionedReason,
 		},
 	}
 

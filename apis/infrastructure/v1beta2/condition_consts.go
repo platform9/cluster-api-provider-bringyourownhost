@@ -139,3 +139,12 @@ const (
 	// write every HeartbeatTimeoutPeriod even while steadily disconnected.
 	HeartbeatTimeoutReason = "HeartbeatTimeout"
 )
+
+// Reasons for the Ready condition on ByoCluster.
+const (
+	// ByoClusterProvisionedReason is the reason on Ready when the ByoCluster is provisioned.
+	ByoClusterProvisionedReason = "Provisioned"
+
+	// ByoClusterNotProvisionedReason is the reason on Ready when the ByoCluster is not provisioned yet.
+	ByoClusterNotProvisionedReason = "NotProvisioned"
+)
