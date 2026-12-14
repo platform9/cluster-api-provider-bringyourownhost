@@ -3,7 +3,6 @@ apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    cert-manager.io/inject-ca-from: '{{ .Release.Namespace }}/byoh-serving-cert'
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
@@ -11,16 +10,6 @@ metadata:
     clusterctl.cluster.x-k8s.io/move: ""
   name: byohosts.infrastructure.cluster.x-k8s.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: byoh-webhook-service
-          namespace: '{{ .Release.Namespace }}'
-          path: /convert
-      conversionReviewVersions:
-        - v1
   group: infrastructure.cluster.x-k8s.io
   names:
     kind: ByoHost
@@ -450,6 +439,13 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -701,6 +697,13 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -930,28 +933,24 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    cert-manager.io/inject-ca-from: '{{ .Release.Namespace }}/byoh-serving-cert'
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
     cluster.x-k8s.io/v1beta2: v1beta2
   name: byoclusters.infrastructure.cluster.x-k8s.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: byoh-webhook-service
-          namespace: '{{ .Release.Namespace }}'
-          path: /convert
-      conversionReviewVersions:
-        - v1
   group: infrastructure.cluster.x-k8s.io
   names:
     kind: ByoCluster
@@ -1121,6 +1120,13 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -1277,6 +1283,13 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -1428,6 +1441,13 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
@@ -1580,28 +1600,24 @@ spec:
       storage: true
       subresources:
         status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: apiextensions.k8s.io/v1
 kind: CustomResourceDefinition
 metadata:
   annotations:
-    cert-manager.io/inject-ca-from: '{{ .Release.Namespace }}/byoh-serving-cert'
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
     cluster.x-k8s.io/v1beta2: v1beta2
   name: byoclustertemplates.infrastructure.cluster.x-k8s.io
 spec:
-  conversion:
-    strategy: Webhook
-    webhook:
-      clientConfig:
-        service:
-          name: byoh-webhook-service
-          namespace: '{{ .Release.Namespace }}'
-          path: /convert
-      conversionReviewVersions:
-        - v1
   group: infrastructure.cluster.x-k8s.io
   names:
     categories:
@@ -1705,155 +1721,13 @@ spec:
       served: true
       storage: true
       subresources: {}
----
-apiVersion: apiextensions.k8s.io/v1
-kind: CustomResourceDefinition
-metadata:
-  annotations:
-    controller-gen.kubebuilder.io/version: v0.21.0
-  labels:
-    cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta2: v1beta2
-    clusterctl.cluster.x-k8s.io/move: ""
-  name: k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
-spec:
-  group: infrastructure.cluster.x-k8s.io
-  names:
-    kind: K8sInstallerConfigTemplate
-    listKind: K8sInstallerConfigTemplateList
-    plural: k8sinstallerconfigtemplates
-    singular: k8sinstallerconfigtemplate
-  scope: Namespaced
-  versions:
-    - name: v1beta2
+    - name: v1beta1
       schema:
         openAPIV3Schema:
-          description: K8sInstallerConfigTemplate is the Schema for the k8sinstallerconfigtemplates API
-          properties:
-            apiVersion:
-              description: |-
-                APIVersion defines the versioned schema of this representation of an object.
-                Servers should convert recognized schemas to the latest internal value, and
-                may reject unrecognized values.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
-              type: string
-            kind:
-              description: |-
-                Kind is a string value representing the REST resource this object represents.
-                Servers may infer this from the endpoint the client submits requests to.
-                Cannot be updated.
-                In CamelCase.
-                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
-              type: string
-            metadata:
-              type: object
-            spec:
-              description: K8sInstallerConfigTemplateSpec defines the desired state of K8sInstallerConfigTemplate
-              properties:
-                template:
-                  properties:
-                    spec:
-                      description: Spec is the specification of the desired behavior of the installer config.
-                      properties:
-                        bundleRepo:
-                          description: BundleRepo is the OCI registry from which the carvel imgpkg bundle will be downloaded
-                          type: string
-                        bundleType:
-                          description: BundleType is the type of bundle (e.g. k8s) that needs to be downloaded
-                          type: string
-                      required:
-                        - bundleRepo
-                        - bundleType
-                      type: object
-                  required:
-                    - spec
-                  type: object
-              required:
-                - template
-              type: object
-            status:
-              description: K8sInstallerConfigTemplateStatus defines the observed state of K8sInstallerConfigTemplate
-              type: object
           type: object
-      served: true
-      storage: true
-      subresources:
-        status: {}
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  labels:
-    cluster.x-k8s.io/provider: infrastructure-byoh
-    control-plane: controller-manager
-  name: byoh-controller-manager
-  namespace: '{{ .Release.Namespace }}'
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      cluster.x-k8s.io/provider: infrastructure-byoh
-      control-plane: controller-manager
-  template:
-    metadata:
-      labels:
-        cluster.x-k8s.io/provider: infrastructure-byoh
-        control-plane: controller-manager
-    spec:
-      containers:
-        - args:
-            - --metrics-addr=127.0.0.1:8080
-            - --enable-leader-election
-            - --byohostagent-heartbeat-timeout={{ .Values.byohostAgentHeartbeatTimeout | default "120s" }}
-            - --bootstrap-apiserver-url={{ .Values.bootstrapAPIServerURL | default "" }}
-            - --customer-fqdn-label={{ .Values.customerFQDNLabel | default "" }}
-            - --tenant-revoked-annotation={{ .Values.tenantRevokedAnnotation | default "" }}
-            - --bootstrap-apiserver-host-template={{ .Values.bootstrapAPIServerHostTemplate | default "byoh.k8s.{customerFqdn}" }}
-          command:
-            - /manager
-          env:
-            - name: MANUAL_CSR_APPROVAL
-              value: ${MANUAL_CSR_APPROVAL:=disable}
-            - name: BYOH_SKIP_KERNEL_MODULE_CLEANUP
-              value: ${BYOH_SKIP_KERNEL_MODULE_CLEANUP:=disable}
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-          image: '{{ .Values.byohImage }}'
-          name: manager
-          ports:
-            - containerPort: 9443
-              name: webhook-server
-              protocol: TCP
-          resources:
-            limits:
-              cpu: '{{ .Values.resources.limits.cpu }}'
-              memory: '{{ .Values.resources.limits.memory }}'
-            requests:
-              cpu: '{{ .Values.resources.requests.cpu }}'
-              memory: '{{ .Values.resources.requests.memory }}'
-          volumeMounts:
-            - mountPath: /tmp/k8s-webhook-server/serving-certs
-              name: cert
-              readOnly: true
-        - args:
-            - --secure-listen-address=0.0.0.0:8443
-            - --upstream=http://127.0.0.1:8080/
-            - --logtostderr=true
-            - --v=10
-          image: quay.io/brancz/kube-rbac-proxy:v0.21.2
-          name: kube-rbac-proxy
-          ports:
-            - containerPort: 8443
-              name: https
-      serviceAccountName: byoh-controller-manager
-      terminationGracePeriodSeconds: 10
-      volumes:
-        - name: cert
-          secret:
-            defaultMode: 420
-            secretName: byoh-webhook-service-cert
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -1882,6 +1756,38 @@ rules:
       - patch
       - update
       - watch
+  - apiGroups:
+      - apiextensions.k8s.io
+    resourceNames:
+      - bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
+      - byoclusters.infrastructure.cluster.x-k8s.io
+      - byoclustertemplates.infrastructure.cluster.x-k8s.io
+      - byohostagentupgrades.infrastructure.cluster.x-k8s.io
+      - byohosts.infrastructure.cluster.x-k8s.io
+      - byomachines.infrastructure.cluster.x-k8s.io
+      - byomachinetemplates.infrastructure.cluster.x-k8s.io
+      - k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
+      - k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - get
+  - apiGroups:
+      - apiextensions.k8s.io
+    resourceNames:
+      - bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
+      - byoclusters.infrastructure.cluster.x-k8s.io
+      - byoclustertemplates.infrastructure.cluster.x-k8s.io
+      - byohostagentupgrades.infrastructure.cluster.x-k8s.io
+      - byohosts.infrastructure.cluster.x-k8s.io
+      - byomachines.infrastructure.cluster.x-k8s.io
+      - byomachinetemplates.infrastructure.cluster.x-k8s.io
+      - k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
+      - k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
+    resources:
+      - customresourcedefinitions/status
+    verbs:
+      - patch
   - apiGroups:
       - authorization.k8s.io
     resources:
@@ -1964,6 +1870,7 @@ rules:
       - byomachines/finalizers
       - byomachinetemplates/finalizers
       - k8sinstallerconfigs/finalizers
+      - k8sinstallerconfigtemplates/status
     verbs:
       - update
   - apiGroups:
@@ -1990,6 +1897,162 @@ rules:
       - delete
       - get
       - update
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  labels:
+    cluster.x-k8s.io/provider: infrastructure-byoh
+    cluster.x-k8s.io/v1beta2: v1beta2
+    clusterctl.cluster.x-k8s.io/move: ""
+  name: k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
+spec:
+  group: infrastructure.cluster.x-k8s.io
+  names:
+    kind: K8sInstallerConfigTemplate
+    listKind: K8sInstallerConfigTemplateList
+    plural: k8sinstallerconfigtemplates
+    singular: k8sinstallerconfigtemplate
+  scope: Namespaced
+  versions:
+    - name: v1beta2
+      schema:
+        openAPIV3Schema:
+          description: K8sInstallerConfigTemplate is the Schema for the k8sinstallerconfigtemplates API
+          properties:
+            apiVersion:
+              description: |-
+                APIVersion defines the versioned schema of this representation of an object.
+                Servers should convert recognized schemas to the latest internal value, and
+                may reject unrecognized values.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+              type: string
+            kind:
+              description: |-
+                Kind is a string value representing the REST resource this object represents.
+                Servers may infer this from the endpoint the client submits requests to.
+                Cannot be updated.
+                In CamelCase.
+                More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+              type: string
+            metadata:
+              type: object
+            spec:
+              description: K8sInstallerConfigTemplateSpec defines the desired state of K8sInstallerConfigTemplate
+              properties:
+                template:
+                  properties:
+                    spec:
+                      description: Spec is the specification of the desired behavior of the installer config.
+                      properties:
+                        bundleRepo:
+                          description: BundleRepo is the OCI registry from which the carvel imgpkg bundle will be downloaded
+                          type: string
+                        bundleType:
+                          description: BundleType is the type of bundle (e.g. k8s) that needs to be downloaded
+                          type: string
+                      required:
+                        - bundleRepo
+                        - bundleType
+                      type: object
+                  required:
+                    - spec
+                  type: object
+              required:
+                - template
+              type: object
+            status:
+              description: K8sInstallerConfigTemplateStatus defines the observed state of K8sInstallerConfigTemplate
+              type: object
+          type: object
+      served: true
+      storage: true
+      subresources:
+        status: {}
+    - name: v1beta1
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true
+      served: false
+      storage: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    cluster.x-k8s.io/provider: infrastructure-byoh
+    control-plane: controller-manager
+  name: byoh-controller-manager
+  namespace: '{{ .Release.Namespace }}'
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/provider: infrastructure-byoh
+      control-plane: controller-manager
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/provider: infrastructure-byoh
+        control-plane: controller-manager
+    spec:
+      containers:
+        - args:
+            - --metrics-addr=127.0.0.1:8080
+            - --enable-leader-election
+            - --byohostagent-heartbeat-timeout={{ .Values.byohostAgentHeartbeatTimeout | default "120s" }}
+            - --bootstrap-apiserver-url={{ .Values.bootstrapAPIServerURL | default "" }}
+            - --customer-fqdn-label={{ .Values.customerFQDNLabel | default "" }}
+            - --tenant-revoked-annotation={{ .Values.tenantRevokedAnnotation | default "" }}
+            - --bootstrap-apiserver-host-template={{ .Values.bootstrapAPIServerHostTemplate | default "byoh.k8s.{customerFqdn}" }}
+          command:
+            - /manager
+          env:
+            - name: MANUAL_CSR_APPROVAL
+              value: ${MANUAL_CSR_APPROVAL:=disable}
+            - name: BYOH_SKIP_KERNEL_MODULE_CLEANUP
+              value: ${BYOH_SKIP_KERNEL_MODULE_CLEANUP:=disable}
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          image: '{{ .Values.byohImage }}'
+          name: manager
+          ports:
+            - containerPort: 9443
+              name: webhook-server
+              protocol: TCP
+          resources:
+            limits:
+              cpu: '{{ .Values.resources.limits.cpu }}'
+              memory: '{{ .Values.resources.limits.memory }}'
+            requests:
+              cpu: '{{ .Values.resources.requests.cpu }}'
+              memory: '{{ .Values.resources.requests.memory }}'
+          volumeMounts:
+            - mountPath: /tmp/k8s-webhook-server/serving-certs
+              name: cert
+              readOnly: true
+        - args:
+            - --secure-listen-address=0.0.0.0:8443
+            - --upstream=http://127.0.0.1:8080/
+            - --logtostderr=true
+            - --v=10
+          image: quay.io/brancz/kube-rbac-proxy:v0.21.2
+          name: kube-rbac-proxy
+          ports:
+            - containerPort: 8443
+              name: https
+      serviceAccountName: byoh-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes:
+        - name: cert
+          secret:
+            defaultMode: 420
+            secretName: byoh-webhook-service-cert
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration

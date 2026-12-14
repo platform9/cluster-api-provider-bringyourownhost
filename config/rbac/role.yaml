@@ -25,6 +25,38 @@ rules:
   - update
   - watch
 - apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
+  - byoclusters.infrastructure.cluster.x-k8s.io
+  - byoclustertemplates.infrastructure.cluster.x-k8s.io
+  - byohostagentupgrades.infrastructure.cluster.x-k8s.io
+  - byohosts.infrastructure.cluster.x-k8s.io
+  - byomachines.infrastructure.cluster.x-k8s.io
+  - byomachinetemplates.infrastructure.cluster.x-k8s.io
+  - k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
+  - k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
+  resources:
+  - customresourcedefinitions
+  verbs:
+  - get
+- apiGroups:
+  - apiextensions.k8s.io
+  resourceNames:
+  - bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
+  - byoclusters.infrastructure.cluster.x-k8s.io
+  - byoclustertemplates.infrastructure.cluster.x-k8s.io
+  - byohostagentupgrades.infrastructure.cluster.x-k8s.io
+  - byohosts.infrastructure.cluster.x-k8s.io
+  - byomachines.infrastructure.cluster.x-k8s.io
+  - byomachinetemplates.infrastructure.cluster.x-k8s.io
+  - k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
+  - k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
+  resources:
+  - customresourcedefinitions/status
+  verbs:
+  - patch
+- apiGroups:
   - authorization.k8s.io
   resources:
   - subjectaccessreviews
@@ -106,6 +138,7 @@ rules:
   - byomachines/finalizers
   - byomachinetemplates/finalizers
   - k8sinstallerconfigs/finalizers
+  - k8sinstallerconfigtemplates/status
   verbs:
   - update
 - apiGroups:

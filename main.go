@@ -20,6 +20,7 @@ import (
 	"k8s.io/klog/v2/klogr"
 
 	admissionv1beta1 "k8s.io/api/admission/v1beta1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientset "k8s.io/client-go/kubernetes"
@@ -32,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	byohcontrollers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
+	"github.com/platform9/cluster-api-provider-bringyourownhost/controllers/migration"
 
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 
@@ -141,6 +143,7 @@ func init() {
 
 	utilruntime.Must(clusterv1.AddToScheme(scheme))
 	utilruntime.Must(admissionv1beta1.AddToScheme(scheme))
+	utilruntime.Must(apiextensionsv1.AddToScheme(scheme))
 }
 
 func setFlags() {
@@ -332,6 +335,17 @@ func main() {
 
 	if err := setupControllers(ctx, mgr, opts); err != nil {
 		setupLog.Error(err, "unable to set up controllers")
+		os.Exit(1)
+	}
+
+	// The migrator runs as a runnable rather than before mgr.Start because its
+	// ByoHost writes go through this manager's own validating webhook.
+	if err := mgr.Add(&migration.Migrator{
+		Reader: mgr.GetAPIReader(),
+		Client: mgr.GetClient(),
+		CRDs:   migration.BYOHCRDs,
+	}); err != nil {
+		setupLog.Error(err, "unable to set up storage migration")
 		os.Exit(1)
 	}
 

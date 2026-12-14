@@ -1,0 +1,17 @@
+# Keeps v1beta1 in spec.versions, unserved and with an open schema, so that a
+# CRD whose status.storedVersions still lists v1beta1 accepts this update. The
+# manager's migrator (controllers/migration) rewrites every object at v1beta2
+# and then drops v1beta1 from storedVersions.
+#
+# Remove this patch (and its entries in kustomization.yaml) in the follow-up
+# release to KAAP-2543, once every management cluster has run this release.
+- op: add
+  path: /spec/versions/-
+  value:
+    name: v1beta1
+    served: false
+    storage: false
+    schema:
+      openAPIV3Schema:
+        type: object
+        x-kubernetes-preserve-unknown-fields: true
