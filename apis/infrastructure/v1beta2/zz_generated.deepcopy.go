@@ -9,11 +9,10 @@
 package v1beta2
 
 import (
-	"k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"sigs.k8s.io/cluster-api/api/core/v1beta1"
 	corev1beta2 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
@@ -231,16 +230,16 @@ func (in *ByoClusterStatus) DeepCopyInto(out *ByoClusterStatus) {
 	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
-		*out = make(corev1beta2.Conditions, len(*in))
+		*out = make([]v1.Condition, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
 	if in.FailureDomains != nil {
 		in, out := &in.FailureDomains, &out.FailureDomains
-		*out = make(v1beta1.FailureDomains, len(*in))
-		for key, val := range *in {
-			(*out)[key] = *val.DeepCopy()
+		*out = make([]corev1beta2.FailureDomain, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
 }
@@ -443,7 +442,7 @@ func (in *ByoHostAgentUpgradeSpec) DeepCopyInto(out *ByoHostAgentUpgradeSpec) {
 	}
 	if in.PerHostTimeout != nil {
 		in, out := &in.PerHostTimeout, &out.PerHostTimeout
-		*out = new(metav1.Duration)
+		*out = new(v1.Duration)
 		**out = **in
 	}
 }
@@ -468,7 +467,7 @@ func (in *ByoHostAgentUpgradeStatus) DeepCopyInto(out *ByoHostAgentUpgradeStatus
 	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
-		*out = make([]metav1.Condition, len(*in))
+		*out = make([]v1.Condition, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
@@ -522,17 +521,17 @@ func (in *ByoHostSpec) DeepCopyInto(out *ByoHostSpec) {
 	*out = *in
 	if in.BootstrapSecret != nil {
 		in, out := &in.BootstrapSecret, &out.BootstrapSecret
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 	if in.InstallationSecret != nil {
 		in, out := &in.InstallationSecret, &out.InstallationSecret
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 	if in.UninstallationSecret != nil {
 		in, out := &in.UninstallationSecret, &out.UninstallationSecret
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 	if in.DesiredAgent != nil {
@@ -557,12 +556,12 @@ func (in *ByoHostStatus) DeepCopyInto(out *ByoHostStatus) {
 	*out = *in
 	if in.MachineRef != nil {
 		in, out := &in.MachineRef, &out.MachineRef
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
-		*out = make([]metav1.Condition, len(*in))
+		*out = make([]v1.Condition, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
@@ -670,12 +669,12 @@ func (in *ByoMachineSpec) DeepCopyInto(out *ByoMachineSpec) {
 	*out = *in
 	if in.Selector != nil {
 		in, out := &in.Selector, &out.Selector
-		*out = new(metav1.LabelSelector)
+		*out = new(v1.LabelSelector)
 		(*in).DeepCopyInto(*out)
 	}
 	if in.InstallerRef != nil {
 		in, out := &in.InstallerRef, &out.InstallerRef
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 }
@@ -701,7 +700,7 @@ func (in *ByoMachineStatus) DeepCopyInto(out *ByoMachineStatus) {
 	}
 	if in.Conditions != nil {
 		in, out := &in.Conditions, &out.Conditions
-		*out = make(corev1beta2.Conditions, len(*in))
+		*out = make([]v1.Condition, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
@@ -949,12 +948,12 @@ func (in *K8sInstallerConfigStatus) DeepCopyInto(out *K8sInstallerConfigStatus) 
 	*out = *in
 	if in.InstallationSecret != nil {
 		in, out := &in.InstallationSecret, &out.InstallationSecret
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 	if in.UninstallationSecret != nil {
 		in, out := &in.UninstallationSecret, &out.UninstallationSecret
-		*out = new(v1.ObjectReference)
+		*out = new(corev1.ObjectReference)
 		**out = **in
 	}
 }

@@ -29,7 +29,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/annotations"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -184,12 +184,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ToNot(HaveOccurred())
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
 
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.BYOHostsUnavailableReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostsUnavailableReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -271,15 +267,12 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(createdByoMachine.Spec.ProviderID).To(ContainSubstring(controllers.ProviderIDPrefix))
-				Expect(createdByoMachine.Status.Ready).To(BeTrue()) //nolint: staticcheck // SA1019: deprecated field is still written
 				Expect(createdByoMachine.Status.Initialization).NotTo(BeNil())
 				Expect(createdByoMachine.Status.Initialization.Provisioned).To(BeTrue())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:   infrastructurev1beta1.BYOHostReady,
-					Status: corev1.ConditionTrue,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionTrue))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostReadyReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -539,12 +532,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.ClusterOrResourcePausedReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.ClusterOrResourcePausedReason))
 			})
 
 			It("should mark BYOHostReady as False when cluster is paused", func() {
@@ -577,12 +566,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.ClusterOrResourcePausedReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.ClusterOrResourcePausedReason))
 
 				Expect(k8sClientUncached.Delete(ctx, pausedCluster)).Should(Succeed())
 				Expect(k8sClientUncached.Delete(ctx, pausedMachine)).Should(Succeed())
@@ -616,12 +601,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ShouldNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.WaitingForBootstrapDataSecretReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.WaitingForBootstrapDataSecretReason))
 			})
 
 			It("should mark BYOHostReady condition as False when the InstallationSecret is not available", func() {
@@ -636,12 +617,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ShouldNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.InstallationSecretNotAvailableReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.InstallationSecretNotAvailableReason))
 			})
 		})
 
@@ -676,12 +653,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.BYOHostsUnavailableReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostsUnavailableReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -714,12 +687,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.BYOHostsUnavailableReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+				Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostsUnavailableReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -755,17 +724,13 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
 
-				Expect(createdByoMachine.Status.Ready).To(BeTrue()) //nolint: staticcheck // SA1019: deprecated field is still written
-
 				Expect(createdByoMachine.Status.Initialization).NotTo(BeNil())
 
 				Expect(createdByoMachine.Status.Initialization.Provisioned).To(BeTrue())
 
 				readyCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*readyCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:   infrastructurev1beta1.BYOHostReady,
-					Status: corev1.ConditionTrue,
-				}))
+				Expect(readyCondition.Status).To(Equal(metav1.ConditionTrue))
+				Expect(readyCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostReadyReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -808,15 +773,12 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				createdByoMachine := &infrastructurev1beta1.ByoMachine{}
 				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(createdByoMachine.Status.Ready).To(BeTrue()) //nolint: staticcheck // SA1019: deprecated field is still written
 				Expect(createdByoMachine.Status.Initialization).NotTo(BeNil())
 				Expect(createdByoMachine.Status.Initialization.Provisioned).To(BeTrue())
 
 				readyCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*readyCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:   infrastructurev1beta1.BYOHostReady,
-					Status: corev1.ConditionTrue,
-				}))
+				Expect(readyCondition.Status).To(Equal(metav1.ConditionTrue))
+				Expect(readyCondition.Reason).To(Equal(infrastructurev1beta1.BYOHostReadyReason))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -916,12 +878,8 @@ var _ = Describe("Controllers/ByomachineController", func() {
 			Expect(err).ShouldNot(HaveOccurred())
 
 			actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-			Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-				Type:     infrastructurev1beta1.BYOHostReady,
-				Status:   corev1.ConditionFalse,
-				Reason:   infrastructurev1beta1.WaitingForClusterInfrastructureReason,
-				Severity: clusterv1.ConditionSeverityInfo,
-			}))
+			Expect(actualCondition.Status).To(Equal(metav1.ConditionFalse))
+			Expect(actualCondition.Reason).To(Equal(infrastructurev1beta1.WaitingForClusterInfrastructureReason))
 
 			// assert events
 			events := eventutils.CollectEvents(recorder.Events)

@@ -7,7 +7,6 @@ package v1beta2
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
 const (
@@ -69,20 +68,16 @@ type ByoMachineStatus struct {
 	// +optional
 	HostInfo HostInfo `json:"hostinfo,omitempty"`
 
-	// Ready is true when the machine infrastructure is ready.
-	//
-	// Deprecated: This field is deprecated and will be removed in a future API version.
-	// Use status.initialization.provisioned instead.
-	// +optional
-	Ready bool `json:"ready"`
-
 	// Initialization contains information about the initialization status of the machine.
 	// +optional
 	Initialization *ByoMachineInitialization `json:"initialization,omitempty"`
 
 	// Conditions defines current service state of the BYOMachine.
 	// +optional
-	Conditions clusterv1.Conditions `json:"conditions,omitempty"`
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 //+kubebuilder:object:root=true
@@ -113,11 +108,11 @@ func init() {
 }
 
 // GetConditions returns the conditions of ByoMachine status
-func (byoMachine *ByoMachine) GetV1Beta1Conditions() clusterv1.Conditions {
+func (byoMachine *ByoMachine) GetConditions() []metav1.Condition {
 	return byoMachine.Status.Conditions
 }
 
 // SetConditions sets the conditions of ByoMachine status
-func (byoMachine *ByoMachine) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
+func (byoMachine *ByoMachine) SetConditions(conditions []metav1.Condition) {
 	byoMachine.Status.Conditions = conditions
 }

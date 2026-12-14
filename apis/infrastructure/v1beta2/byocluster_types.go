@@ -6,7 +6,6 @@ package v1beta2
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1" //nolint:staticcheck // stays on the v1beta1 schema until the v1beta2 contract is adopted (KAAP-2449)
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
@@ -39,23 +38,23 @@ type ByoClusterInitialization struct {
 
 // ByoClusterStatus defines the observed state of ByoCluster
 type ByoClusterStatus struct {
-	// Ready is true when the cluster infrastructure is ready.
-	//
-	// Deprecated: This field is deprecated and will be removed in a future API version.
-	// Use status.initialization.provisioned instead.
-	// +optional
-	Ready bool `json:"ready,omitempty"`
-
 	// Initialization contains information about the initialization status of the cluster.
 	// +optional
 	Initialization *ByoClusterInitialization `json:"initialization,omitempty"`
 
 	// Conditions defines current service state of the ByoCluster.
 	// +optional
-	Conditions clusterv1.Conditions `json:"conditions,omitempty"`
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// FailureDomains is a list of failure domain objects synced from the infrastructure provider.
-	FailureDomains clusterv1beta1.FailureDomains `json:"failureDomains,omitempty"`
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=100
+	FailureDomains []clusterv1.FailureDomain `json:"failureDomains,omitempty"`
 }
 
 // APIEndpoint represents a reachable Kubernetes API endpoint.
@@ -84,12 +83,12 @@ type ByoCluster struct {
 }
 
 // GetConditions gets the condition for the ByoCluster status
-func (byoCluster *ByoCluster) GetV1Beta1Conditions() clusterv1.Conditions {
+func (byoCluster *ByoCluster) GetConditions() []metav1.Condition {
 	return byoCluster.Status.Conditions
 }
 
 // SetConditions sets the conditions for the ByoCluster status
-func (byoCluster *ByoCluster) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
+func (byoCluster *ByoCluster) SetConditions(conditions []metav1.Condition) {
 	byoCluster.Status.Conditions = conditions
 }
 

@@ -24,7 +24,6 @@ import (
 
 	clusterutilv1 "sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/annotations"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	"sigs.k8s.io/cluster-api/util/patch"
 )
 
@@ -109,20 +108,7 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 }
 
 func patchByoCluster(ctx context.Context, patchHelper *patch.Helper, byoCluster *infrav1.ByoCluster) error {
-	// Always update the readyCondition by summarizing the state of other conditions.
-	// A step counter is added to represent progress during the provisioning process (instead we are hiding it during the deletion process).
-	conditions.SetSummary(byoCluster,
-		conditions.WithStepCounterIf(byoCluster.DeletionTimestamp.IsZero()),
-	)
-
-	// Patch the object, ignoring conflicts on the conditions owned by this controller.
-	return patchHelper.Patch(
-		ctx,
-		byoCluster,
-		patch.WithOwnedV1Beta1Conditions{Conditions: []clusterv1.ConditionType{
-			clusterv1.ReadyV1Beta1Condition,
-		}},
-	)
+	return patchHelper.Patch(ctx, byoCluster)
 }
 
 // GetByoMachinesInCluster gets a cluster's ByoMachine resources.
@@ -176,7 +162,6 @@ func (r ByoClusterReconciler) reconcileNormal(ctx context.Context, byoCluster *i
 		byoCluster.Spec.ControlPlaneEndpoint.Port = DefaultAPIEndpointPort
 	}
 
-	byoCluster.Status.Ready = true //nolint: staticcheck // SA1019: deprecated field, still read by Cluster API under the v1beta1 contract
 	byoCluster.Status.Initialization = &infrav1.ByoClusterInitialization{Provisioned: true}
 
 	return reconcile.Result{}, nil

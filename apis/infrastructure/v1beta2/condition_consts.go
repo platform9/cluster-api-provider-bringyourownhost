@@ -4,8 +4,6 @@
 
 package v1beta2
 
-import clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-
 // Conditions and Reasons defined on BYOHost
 const (
 	// K8sNodeBootstrapSucceeded documents if the node is successfully bootstrapped by kubeadm
@@ -97,7 +95,10 @@ const (
 const (
 
 	// BYOHostReady documents the k8s node is ready and can take on workloads
-	BYOHostReady clusterv1.ConditionType = "BYOHostReady"
+	BYOHostReady = "BYOHostReady"
+
+	// BYOHostReadyReason is the reason on BYOHostReady when it is True.
+	BYOHostReadyReason = "BYOHostReady"
 
 	// WaitingForClusterInfrastructureReason indicates the cluster that the ByoMachine belongs to
 	// is waiting to be owned by the corresponding CAPI Cluster

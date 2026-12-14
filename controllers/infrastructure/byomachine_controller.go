@@ -26,8 +26,7 @@ import (
 	"sigs.k8s.io/cluster-api/controllers/external"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/collections"
-	v1beta2conditions "sigs.k8s.io/cluster-api/util/conditions"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/cluster-api/util/predicates"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -154,7 +153,7 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	helper, _ := patch.NewHelper(byoMachine, r.Client)
 	defer func() {
-		if err = helper.Patch(ctx, byoMachine); err != nil && reterr == nil {
+		if err = helper.Patch(ctx, byoMachine, patch.WithOwnedConditions{Conditions: []string{infrav1.BYOHostReady}}); err != nil && reterr == nil {
 			logger.Error(err, "failed to patch byomachine")
 			reterr = err
 		}
@@ -198,7 +197,11 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 				logger.Error(err, "cannot set paused annotation for byohost")
 			}
 		}
-		conditions.MarkFalse(byoMachine, infrav1.BYOHostReady, infrav1.ClusterOrResourcePausedReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(byoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.ClusterOrResourcePausedReason,
+		})
 		return ctrl.Result{}, nil
 	}
 
@@ -282,13 +285,21 @@ func (r *ByoMachineReconciler) reconcileNormal(ctx context.Context, machineScope
 
 	if !ptr.Deref(machineScope.Cluster.Status.Initialization.InfrastructureProvisioned, false) {
 		logger.Info("Cluster infrastructure is not ready yet")
-		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.WaitingForClusterInfrastructureReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(machineScope.ByoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.WaitingForClusterInfrastructureReason,
+		})
 		return reconcile.Result{}, nil
 	}
 
 	if machineScope.Machine.Spec.Bootstrap.DataSecretName == nil {
 		logger.Info("Bootstrap Data Secret not available yet")
-		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.WaitingForBootstrapDataSecretReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(machineScope.ByoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.WaitingForBootstrapDataSecretReason,
+		})
 		return reconcile.Result{}, nil
 	}
 
@@ -299,7 +310,11 @@ func (r *ByoMachineReconciler) reconcileNormal(ctx context.Context, machineScope
 		if res, err := r.attachByoHost(ctx, machineScope); err != nil {
 			return res, err
 		}
-		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.InstallationSecretNotAvailableReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(machineScope.ByoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.InstallationSecretNotAvailableReason,
+		})
 		r.Recorder.Eventf(machineScope.ByoHost, corev1.EventTypeNormal, "ByoHostAttachSucceeded", "Attached to ByoMachine %s", machineScope.ByoMachine.Name)
 		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeNormal, "ByoHostAttachSucceeded", "Attached ByoHost %s", machineScope.ByoHost.Name)
 	}
@@ -357,9 +372,12 @@ func (r *ByoMachineReconciler) updateNodeProviderID(ctx context.Context, machine
 	}
 
 	machineScope.ByoMachine.Spec.ProviderID = providerID
-	machineScope.ByoMachine.Status.Ready = true //nolint: staticcheck // SA1019: deprecated field, still read by Cluster API under the v1beta1 contract
 	machineScope.ByoMachine.Status.Initialization = &infrav1.ByoMachineInitialization{Provisioned: true}
-	conditions.MarkTrue(machineScope.ByoMachine, infrav1.BYOHostReady)
+	conditions.Set(machineScope.ByoMachine, metav1.Condition{
+		Type:   infrav1.BYOHostReady,
+		Status: metav1.ConditionTrue,
+		Reason: infrav1.BYOHostReadyReason,
+	})
 	r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeNormal, "NodeProvisionedSucceeded", "Provisioned Node %s", machineScope.ByoHost.Name)
 	return ctrl.Result{}, nil
 }
@@ -542,7 +560,11 @@ func (r *ByoMachineReconciler) getInstallerConfigAndHelper(ctx context.Context, 
 	if !ready {
 		logger.Info("Installer config is not ready, requeuing")
 		// installer config controller waits for this reason, after a move nothing else sets it
-		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.InstallationSecretNotAvailableReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(machineScope.ByoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.InstallationSecretNotAvailableReason,
+		})
 		return installerConfig, nil, ctrl.Result{RequeueAfter: RequeueInstallerConfigTime}, nil
 	}
 
@@ -691,7 +713,11 @@ func (r *ByoMachineReconciler) attachByoHost(ctx context.Context, machineScope *
 	if len(hostsList.Items) == 0 {
 		logger.Info("No hosts found, waiting..")
 		r.Recorder.Eventf(machineScope.ByoMachine, corev1.EventTypeWarning, "ByoHostSelectionFailed", "No available ByoHost")
-		conditions.MarkFalse(machineScope.ByoMachine, infrav1.BYOHostReady, infrav1.BYOHostsUnavailableReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(machineScope.ByoMachine, metav1.Condition{
+			Type:   infrav1.BYOHostReady,
+			Status: metav1.ConditionFalse,
+			Reason: infrav1.BYOHostsUnavailableReason,
+		})
 		return ctrl.Result{RequeueAfter: RequeueForbyohost}, errors.New("no hosts found")
 	}
 	// TODO- Needs smarter logic
@@ -859,7 +885,7 @@ func (r *ByoMachineReconciler) decideHost(ctx context.Context, machineScope *byo
 	}
 	// Set by KCP and, for MachineDeployment workers, by the Machine controller
 	// on every Machine a rollout will replace, whatever the maxSurge.
-	if v1beta2conditions.IsFalse(machine, clusterv1.MachineUpToDateCondition) {
+	if conditions.IsFalse(machine, clusterv1.MachineUpToDateCondition) {
 		return keepHost(reasonNotUpToDate), nil
 	}
 	return r.decideFromOwner(ctx, machineScope, md)

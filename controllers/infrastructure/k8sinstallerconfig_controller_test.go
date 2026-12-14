@@ -21,7 +21,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/annotations"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -195,8 +195,9 @@ var _ = Describe("Controllers/K8sInstallerConfigController", func() {
 				OSName:       testOSNameLinux,
 				OSImage:      "Ubuntu 20.04.1 LTS",
 			}
-			conditions.Set(byoMachine, &clusterv1.Condition{
+			conditions.Set(byoMachine, metav1.Condition{
 				Type:   infrav1.BYOHostReady,
+				Status: metav1.ConditionFalse,
 				Reason: infrav1.InstallationSecretNotAvailableReason,
 			})
 			Expect(ph.Patch(ctx, byoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
