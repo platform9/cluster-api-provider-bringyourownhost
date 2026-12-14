@@ -115,7 +115,7 @@ The project produces three binaries from one Go module:
 | `BootstrapKubeconfig` | Manages the kubeconfig secret used by the agent to bootstrap |
 | `ByoMachineTemplate` / `ByoClusterTemplate` | Reusable templates for the above |
 
-All types follow the Cluster API condition contract and use finalizers for cleanup.
+All types are served and stored only as `v1beta2`, use `[]metav1.Condition`, and follow the Cluster API v1beta2 provider contract (CRD label `cluster.x-k8s.io/v1beta2: v1beta2`; `metadata.yaml` maps series 2027.4 to v1beta2). `ByoMachine`/`ByoCluster` report `status.initialization.provisioned` plus `Ready` and `Paused` conditions, with no `status.ready`. The CRDs keep an unserved `v1beta1` stub for one release; `controllers/migration` (leader-elected) rewrites old objects and sets `storedVersions` to `[v1beta2]`. Types use finalizers for cleanup.
 
 ### Controllers (`controllers/infrastructure/`)
 

@@ -100,7 +100,13 @@ If someone wants to implement their own installer controller then they need to f
 
 ## Compatibility with Cluster API
 
-- BYOH implements the Cluster API v1beta1 provider contract, built/tested against Cluster API v1.12.11
+- BYOH implements the Cluster API v1beta2 provider contract, built/tested against Cluster API v1.12.11
+- All BYOH kinds are served and stored as `infrastructure.cluster.x-k8s.io/v1beta2`. `ByoMachine` and `ByoCluster` report `status.initialization.provisioned` plus `Ready` and `Paused` conditions; `status.ready` no longer exists.
+
+### Upgrading from v1beta1
+
+- Management cluster: upgrade in place. The CRDs keep an unserved `v1beta1` stub for one release, and a leader-elected migrator in the manager rewrites existing objects as `v1beta2` and sets each CRD's `storedVersions` to `[v1beta2]`.
+- Hosts: old host agents speak `v1beta1`, which is no longer served, and agent self-upgrade cannot cross this boundary. Re-onboard each host with the new agent (see [byohctl](./docs/byohctl.md)).
 
 ## Supported OS and Kubernetes versions
 | Operating System  | Architecture  | Kubernetes v1.31 - v1.35 |
