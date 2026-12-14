@@ -137,12 +137,12 @@ func TestValidation(t *testing.T) {
 - Use struct slices for test cases
 - Name each test case descriptively (see Test names)
 - Always set `wantErr: false` explicitly, even though it is the default. It makes the case readable.
-- Write struct literals in test cases on multiple lines. Each field goes on its own line, and nested structs too. Only a struct literal with a single field may stay on one line.
+- Struct literals with more than two fields go on separate lines, one field per line. One or two fields may stay on one line. See "Struct literals: more than two fields go on separate lines" below.
 
-  Bad: several fields and a nested struct on one line.
+  Bad: three fields and a nested struct on one line.
 
   ```go
-  {name: "403 then success", first: proxyReply{status: 403, body: "forbidden"}},
+  {name: "403 then success", first: proxyReply{status: 403, body: "forbidden"}, wantErr: true},
   ```
 
   Good: one field per line, including the nested struct.
@@ -154,6 +154,7 @@ func TestValidation(t *testing.T) {
           status: 403,
           body:   "forbidden",
       },
+      wantErr: true,
   },
   ```
 - Keep the test body free of conditional logic. Prefer a few `t.Run` groups (happy, error, special) over one loop body with switch or if branches.
@@ -220,8 +221,17 @@ func TestDefaulter_Default(t *testing.T) {
         wantExpirySet bool
         wantErr       bool
     }{
-        {name: "sets creator and expiry", req: validReq, wantCreatedBy: "alice", wantExpirySet: true},
-        {name: "missing request errors", req: admission.Request{}, wantErr: true},
+        {
+            name:          "sets creator and expiry",
+            req:           validReq,
+            wantCreatedBy: "alice",
+            wantExpirySet: true,
+        },
+        {
+            name:    "missing request errors",
+            req:     admission.Request{},
+            wantErr: true,
+        },
     }
 
     for _, tc := range testCases {
@@ -373,6 +383,26 @@ func TestWithMock(t *testing.T) {
 - Return predefined outputs
 - Verify interactions after execution
 
+## Struct literals: more than two fields go on separate lines
+
+A struct literal with more than two fields puts one field per line. This includes table-driven test rows. A literal with one or two fields may stay on one line.
+
+Bad:
+
+```go
+{name: "update CSRs", attrs: csr("update"), wantAllow: false},
+```
+
+Good:
+
+```go
+{
+    name:      "update CSRs",
+    attrs:     csr("update"),
+    wantAllow: false,
+},
+```
+
 ## Assertion Best Practices
 
 ### Compare whole objects
@@ -389,7 +419,11 @@ assert.Equal(t, 3, got.Replicas)
 assert.Equal(t, "ready", got.Phase)
 
 // GOOD
-want := Foo{Name: "a", Replicas: 3, Phase: "ready"}
+want := Foo{
+    Name:     "a",
+    Replicas: 3,
+    Phase:    "ready",
+}
 assert.Equal(t, want, got)
 ```
 
