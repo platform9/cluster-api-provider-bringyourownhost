@@ -145,9 +145,10 @@ const (
 
 // Reasons common to all Byo Resources
 const (
-
 	// ClusterOrResourcePausedReason indicates that either
 	// Spec.Paused field on the cluster is set to true
 	// or the resource is marked with Paused annotation
+	//
+	// Deprecated: no longer set; pause is reported through the v1beta2 Paused condition. Kept for API compatibility.
 	ClusterOrResourcePausedReason = "ClusterOrResourcePaused"
 )

@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -29,6 +30,7 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/annotations"
+	v1beta2conditions "sigs.k8s.io/cluster-api/util/conditions"
 	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -280,6 +282,31 @@ var _ = Describe("Controllers/ByomachineController", func() {
 					Type:   infrastructurev1beta1.BYOHostReady,
 					Status: corev1.ConditionTrue,
 				}))
+				Expect(*v1beta2conditions.Get(createdByoMachine, clusterv1.ReadyCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.ReadyCondition,
+					Status:             metav1.ConditionTrue,
+					Reason:             infrastructurev1beta1.ByoMachineReadyReason,
+					ObservedGeneration: byoMachine.Generation,
+				}, v1beta2conditions.IgnoreLastTransitionTime(true)))
+				Expect(*v1beta2conditions.Get(createdByoMachine, clusterv1.PausedCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.PausedCondition,
+					Status:             metav1.ConditionFalse,
+					Reason:             clusterv1.NotPausedReason,
+					ObservedGeneration: byoMachine.Generation,
+				}, v1beta2conditions.IgnoreLastTransitionTime(true)))
+
+				// Read the ByoMachine the way Cluster API does under the v1beta2 contract.
+				unstructuredByoMachine := &unstructured.Unstructured{}
+				unstructuredByoMachine.SetGroupVersionKind(infrastructurev1beta1.GroupVersion.WithKind("ByoMachine"))
+				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, unstructuredByoMachine)
+				Expect(err).ToNot(HaveOccurred())
+				provisioned, found, err := unstructured.NestedBool(unstructuredByoMachine.Object, "status", "initialization", "provisioned")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(found).To(BeTrue())
+				Expect(provisioned).To(BeTrue())
+				contractReady, err := v1beta2conditions.UnstructuredGet(unstructuredByoMachine, clusterv1.ReadyCondition)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(contractReady).To(Equal(v1beta2conditions.Get(createdByoMachine, clusterv1.ReadyCondition)))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -516,38 +543,96 @@ var _ = Describe("Controllers/ByomachineController", func() {
 
 			})
 
-			It("should mark BYOHostReady as False when byomachine is paused", func() {
-				ph, err := patch.NewHelper(byoMachine, k8sClientUncached)
+			It("keeps Ready and BYOHostReady across a pause and unpause of the byomachine", func() {
+				_, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
+				Expect(err).ToNot(HaveOccurred())
+
+				provisionedByoMachine := &infrastructurev1beta1.ByoMachine{}
+				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, provisionedByoMachine)).To(Succeed())
+				wantHostReady := conditions.Get(provisionedByoMachine, infrastructurev1beta1.BYOHostReady)
+				wantReady := v1beta2conditions.Get(provisionedByoMachine, clusterv1.ReadyCondition)
+				Expect(wantHostReady).NotTo(BeNil())
+				Expect(wantHostReady.Status).To(Equal(corev1.ConditionTrue))
+				Expect(wantReady).NotTo(BeNil())
+				Expect(wantReady.Status).To(Equal(metav1.ConditionTrue))
+				WaitForObjectToBeUpdatedInCache(ctx, provisionedByoMachine, func(object client.Object) bool {
+					return object.(*infrastructurev1beta1.ByoMachine).Status.Ready //nolint: staticcheck // SA1019: deprecated field is still written
+				})
+				WaitForObjectToBeUpdatedInCache(ctx, byoHost, func(object client.Object) bool {
+					return object.(*infrastructurev1beta1.ByoHost).Status.MachineRef != nil
+				})
+
+				By("pausing the byomachine")
+				ph, err := patch.NewHelper(provisionedByoMachine, k8sClientUncached)
 				Expect(err).ShouldNot(HaveOccurred())
-
-				pauseAnnotations := map[string]string{
+				annotations.AddAnnotations(provisionedByoMachine, map[string]string{
 					clusterv1.PausedAnnotation: pausedAnnotationValue,
-				}
-				annotations.AddAnnotations(byoMachine, pauseAnnotations)
-
-				Expect(ph.Patch(ctx, byoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
-
-				WaitForObjectToBeUpdatedInCache(ctx, byoMachine, func(object client.Object) bool {
+				})
+				Expect(ph.Patch(ctx, provisionedByoMachine)).Should(Succeed())
+				WaitForObjectToBeUpdatedInCache(ctx, provisionedByoMachine, func(object client.Object) bool {
 					return annotations.HasPaused(object.(*infrastructurev1beta1.ByoMachine))
 				})
 
 				_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
 				Expect(err).ToNot(HaveOccurred())
 
-				createdByoMachine := &infrastructurev1beta1.ByoMachine{}
-				err = k8sClientUncached.Get(ctx, byoMachineLookupKey, createdByoMachine)
+				pausedByoMachine := &infrastructurev1beta1.ByoMachine{}
+				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, pausedByoMachine)).To(Succeed())
+				Expect(*v1beta2conditions.Get(pausedByoMachine, clusterv1.PausedCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.PausedCondition,
+					Status:             metav1.ConditionTrue,
+					Reason:             clusterv1.PausedReason,
+					Message:            "ByoMachine has the cluster.x-k8s.io/paused annotation",
+					ObservedGeneration: pausedByoMachine.Generation,
+				}, v1beta2conditions.IgnoreLastTransitionTime(true)))
+				Expect(v1beta2conditions.Get(pausedByoMachine, clusterv1.ReadyCondition)).To(Equal(wantReady))
+				Expect(conditions.Get(pausedByoMachine, infrastructurev1beta1.BYOHostReady)).To(Equal(wantHostReady))
+
+				pausedByoHost := &infrastructurev1beta1.ByoHost{}
+				Expect(k8sClientUncached.Get(ctx, byoHostLookupKey, pausedByoHost)).To(Succeed())
+				Expect(pausedByoHost.Annotations).To(HaveKey(clusterv1.PausedAnnotation))
+
+				By("unpausing the byomachine")
+				WaitForObjectToBeUpdatedInCache(ctx, pausedByoMachine, func(object client.Object) bool {
+					return v1beta2conditions.IsTrue(object.(*infrastructurev1beta1.ByoMachine), clusterv1.PausedCondition)
+				})
+				WaitForObjectToBeUpdatedInCache(ctx, pausedByoHost, func(object client.Object) bool {
+					return annotations.HasPaused(object.(*infrastructurev1beta1.ByoHost))
+				})
+				ph, err = patch.NewHelper(pausedByoMachine, k8sClientUncached)
+				Expect(err).ShouldNot(HaveOccurred())
+				delete(pausedByoMachine.Annotations, clusterv1.PausedAnnotation)
+				Expect(ph.Patch(ctx, pausedByoMachine)).Should(Succeed())
+				WaitForObjectToBeUpdatedInCache(ctx, pausedByoMachine, func(object client.Object) bool {
+					return !annotations.HasPaused(object.(*infrastructurev1beta1.ByoMachine))
+				})
+
+				_, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: byoMachineLookupKey})
 				Expect(err).ToNot(HaveOccurred())
 
-				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.ClusterOrResourcePausedReason,
-					Severity: clusterv1.ConditionSeverityInfo,
+				unpausedByoMachine := &infrastructurev1beta1.ByoMachine{}
+				Expect(k8sClientUncached.Get(ctx, byoMachineLookupKey, unpausedByoMachine)).To(Succeed())
+				Expect(*v1beta2conditions.Get(unpausedByoMachine, clusterv1.PausedCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.PausedCondition,
+					Status:             metav1.ConditionFalse,
+					Reason:             clusterv1.NotPausedReason,
+					ObservedGeneration: unpausedByoMachine.Generation,
+				}, v1beta2conditions.IgnoreLastTransitionTime(true)))
+				Expect(*v1beta2conditions.Get(unpausedByoMachine, clusterv1.ReadyCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.ReadyCondition,
+					Status:             wantReady.Status,
+					Reason:             wantReady.Reason,
+					Message:            wantReady.Message,
+					LastTransitionTime: wantReady.LastTransitionTime,
+					ObservedGeneration: unpausedByoMachine.Generation,
 				}))
+
+				unpausedByoHost := &infrastructurev1beta1.ByoHost{}
+				Expect(k8sClientUncached.Get(ctx, byoHostLookupKey, unpausedByoHost)).To(Succeed())
+				Expect(unpausedByoHost.Annotations).NotTo(HaveKey(clusterv1.PausedAnnotation))
 			})
 
-			It("should mark BYOHostReady as False when cluster is paused", func() {
+			It("should set Paused without touching BYOHostReady when cluster is paused", func() {
 				pausedCluster := builder.Cluster(defaultNamespace, "paused-cluster").
 					WithPausedField(true).
 					WithInfrastructureRef(byoCluster).
@@ -576,13 +661,15 @@ var _ = Describe("Controllers/ByomachineController", func() {
 				err = k8sClientUncached.Get(ctx, pausedByoMachineLookupKey, createdByoMachine)
 				Expect(err).ToNot(HaveOccurred())
 
-				actualCondition := conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)
-				Expect(*actualCondition).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.BYOHostReady,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.ClusterOrResourcePausedReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(*v1beta2conditions.Get(createdByoMachine, clusterv1.PausedCondition)).To(v1beta2conditions.MatchCondition(metav1.Condition{
+					Type:               clusterv1.PausedCondition,
+					Status:             metav1.ConditionTrue,
+					Reason:             clusterv1.PausedReason,
+					Message:            "Cluster spec.paused is set to true",
+					ObservedGeneration: createdByoMachine.Generation,
+				}, v1beta2conditions.IgnoreLastTransitionTime(true)))
+				Expect(conditions.Get(createdByoMachine, infrastructurev1beta1.BYOHostReady)).To(BeNil())
+				Expect(v1beta2conditions.Get(createdByoMachine, clusterv1.ReadyCondition)).To(BeNil())
 
 				Expect(k8sClientUncached.Delete(ctx, pausedCluster)).Should(Succeed())
 				Expect(k8sClientUncached.Delete(ctx, pausedMachine)).Should(Succeed())
