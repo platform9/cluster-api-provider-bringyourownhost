@@ -70,7 +70,7 @@ type APIEndpoint struct {
 //+kubebuilder:resource:path=byoclusters,scope=Namespaced,shortName=byoc
 //+kubebuilder:storageversion
 //+kubebuilder:subresource:status
-//+kubebuilder:printcolumn:name="READY",type=string,JSONPath=".status.ready",description="Indicates if the ByoCluster is ready"
+//+kubebuilder:printcolumn:name="READY",type=string,JSONPath=".status.initialization.provisioned",description="Indicates if the ByoCluster infrastructure is provisioned"
 //+kubebuilder:printcolumn:name="AGE",type=date,JSONPath=".metadata.creationTimestamp"
 
 // ByoCluster is the Schema for the byoclusters API
