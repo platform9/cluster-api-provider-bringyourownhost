@@ -211,6 +211,16 @@ unserved `v1beta1` entry.**
      write re-encodes the object to etcd as `v1beta2`. Objects that disappear between
      list and write are skipped. (`ByoCluster.status.failureDomains` is never written
      today, so nothing of value is lost.)
+   - **Changed after review:** conditions with an empty `reason` are kept, not dropped.
+     They get `reason: MigratedFromV1beta1`, plus `message: ""` and, if missing, a
+     `lastTransitionTime` of the epoch. Live ByoHosts can lack the
+     `k8s-installed-for`/`k8s-bootstrapped-for` annotations, so dropping
+     `K8sComponentsInstallationSucceeded`/`K8sNodeBootstrapSucceeded` could make a
+     re-onboarded agent re-run install or bootstrap on a live node.
+   - **Added after review:** owner references to BYOH kinds at `v1beta1` are moved to
+     `v1beta2`, on BYOH objects in the same write (a separate metadata `Update` for kinds
+     with a status subresource) and on Secrets in a pass after the CRD loop. The garbage
+     collector can't resolve an owner at an unserved version.
    - Once every object of the kind has been written, it patches the CRD's
      `status.storedVersions` to `["v1beta2"]`.
    - It's idempotent, so a restart halfway through just finishes the job. An error
