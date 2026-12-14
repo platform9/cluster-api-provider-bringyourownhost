@@ -196,28 +196,38 @@ unserved `v1beta1` entry.**
    `None`, objects stored as `v1beta1` are served as `v1beta2` with the apiVersion
    rewritten, and unknown fields are pruned on read (`status.ready`,
    `conditions[].severity`).
-3. **A migrator runs in the manager at startup, before the controllers start.** A new
-   package, `controllers/migration`, uses a direct (uncached) client. For each BYOH CRD
-   whose `status.storedVersions` is not exactly `[v1beta2]`:
-   - For every object of that kind, in every namespace: remove legacy status fields
-     with a status-subresource JSON patch (`/status/conditions`, `/status/ready`, and
-     `/status/failureDomains` on `ByoCluster`; skip paths that are absent). Then write
-     the object back with an unchanged `Update`. Either write re-encodes it to etcd as
-     `v1beta2`. Controllers repopulate the conditions in the new format on their next
-     reconcile. (`ByoCluster.status.failureDomains` is never written today, so nothing
-     of value is lost.)
-   - Once every object of the kind has been rewritten, patch the CRD's
+3. **A migrator runs inside the manager as a leader-elected `Runnable`.** A new
+   package, `controllers/migration`, reads through the manager's uncached API reader
+   and writes through its client. It can't run before `mgr.Start`: writes to `ByoHost`
+   (and `BootstrapKubeconfig`) go through BYOH's own validating webhook, which this
+   same manager serves (`failurePolicy: Fail`). Started as a runnable, it runs after the
+   webhook server is up. For each BYOH CRD whose `status.storedVersions` is not exactly
+   `[v1beta2]` (a CRD that isn't installed is skipped):
+   - For every object of that kind, in every namespace, it sends one status write (or
+     a plain `Update` for kinds without a status subresource). The write drops
+     conditions with an empty `reason` (only legacy conditions lack one; new-format
+     conditions written meanwhile by a controller are kept), drops `/status/ready`,
+     and drops `/status/failureDomains` when it's a map. Even an otherwise unchanged
+     write re-encodes the object to etcd as `v1beta2`. Objects that disappear between
+     list and write are skipped. (`ByoCluster.status.failureDomains` is never written
+     today, so nothing of value is lost.)
+   - Once every object of the kind has been written, it patches the CRD's
      `status.storedVersions` to `["v1beta2"]`.
-   - It's idempotent. With several replicas each may run it, which is harmless. A
-     failure is logged and fails startup, so the pod restarts and retries; controllers
-     never run against half-migrated objects.
+   - It's idempotent, so a restart halfway through just finishes the job. An error
+     returned from the runnable stops the manager, so the pod restarts and retries.
+   - **Accepted transient:** controllers start alongside it. Until an object is migrated,
+     a controller's status write to it can be rejected (legacy conditions with no
+     `reason` fail v1beta2 validation). The controller retries with backoff. The
+     migrator's own write triggers a reconcile, which repopulates conditions in the new
+     format.
    - It runs for every install method (helm in kaapi, kustomize and clusterctl in e2e),
      which a helm hook wouldn't.
-4. **RBAC:** the manager gets `get`/`patch` on `customresourcedefinitions` and
+4. **RBAC:** the manager gets `get` on `customresourcedefinitions` and `patch` on
    `customresourcedefinitions/status`, limited by `resourceNames` to the nine BYOH CRDs
-   (kubebuilder RBAC marker on the migrator). It already has list/update on the BYOH
-   kinds. The `ByoHost` validating webhook already allows the manager's service
-   account.
+   (kubebuilder RBAC markers on the migrator). It also gets `list` and `update` on
+   all nine BYOH kinds, plus `update` on `/status` where the kind has one; the builder
+   adds only what `config/rbac/role.yaml` doesn't already grant. The `ByoHost`
+   validating webhook already allows the manager's service account.
 5. **A later release** removes the unserved `v1beta1` entry from the CRDs (a follow-up
    ticket, after every dev/test cluster has run this release once). That removal
    isn't part of this work.
