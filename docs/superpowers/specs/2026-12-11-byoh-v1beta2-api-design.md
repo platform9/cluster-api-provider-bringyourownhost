@@ -261,9 +261,24 @@ clusters keep running throughout, because nothing on the hosts is touched.
   `status.ready`, map `failureDomains`), apply the new CRDs, run the migrator, then assert:
   objects read and update cleanly as `v1beta2`, legacy fields are gone, and
   `storedVersions == [v1beta2]`. A second run is a no-op.
-- **Manual upgrade check** on the e2e host: install the `v2026.12.0` chart, create a
-  cluster, `helm upgrade` to the new chart, and check that the manager migrates, the
-  cluster stays healthy, and `ByoMachine`/`ByoCluster` report `Ready` in the new format.
+- **Manual upgrade check on the mg-ce test DU** (`KUBECONFIG=~/.kube/ce/mg-ce.yaml`). It
+  runs kaapi with BYOH `v2026.12.0` and a live BYOH workload cluster
+  (`pcd-default-service/test-byoh` on ByoHost `mg-byoh-1`). On 2026-12-14 it had exactly
+  the legacy data the migrator has to handle: `status.ready: true`, and `True`
+  conditions with no `reason` on the ByoMachine (`BYOHostReady`) and the ByoHost
+  (`AgentConnected`, `K8sComponentsInstallationSucceeded`, `K8sNodeBootstrapSucceeded`).
+  The three CRDs with the conversion patch (`byoclusters`, `byohosts`,
+  `byoclustertemplates`) show `strategy: Webhook` there. Procedure:
+  1. Back up the BYOH objects (`kubectl get … -o yaml`).
+  2. Upgrade BYOH to a branch build. BYOH is installed through kaapi's
+     `kaapi-management-plane` release, so either upgrade that release with its
+     `byoh-chart` dependency pointed at the branch chart, or apply the branch's CRDs and
+     set the `byoh-controller-manager` image directly. The second needs no kaapi change.
+  3. Check that the manager migrates (`storedVersions == [v1beta2]` on all nine CRDs,
+     legacy fields gone), that the Cluster and Machine stay healthy, and that
+     `ByoMachine`/`ByoCluster` report `Ready` in the new format.
+  4. Re-onboard `mg-byoh-1` with the new agent. Check it reconnects (`AgentConnected`)
+     and that a scale-up or new cluster works end to end.
 - Full `make test`, `make lint`, `make verify-generated`, and an e2e run (`yes | make
   test-e2e`) on the Linux e2e host.
 
