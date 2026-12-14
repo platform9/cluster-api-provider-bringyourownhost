@@ -7,7 +7,6 @@ package v1beta2
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
 const (
@@ -144,9 +143,12 @@ type ByoHostStatus struct {
 	// +optional
 	MachineRef *corev1.ObjectReference `json:"machineRef,omitempty"`
 
-	// Conditions defines current service state of the BYOMachine.
+	// Conditions defines current service state of the ByoHost.
 	// +optional
-	Conditions clusterv1.Conditions `json:"conditions,omitempty"`
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
 	// HostDetails returns the platform details of the host.
 	// +optional
@@ -158,7 +160,7 @@ type ByoHostStatus struct {
 	Network []NetworkStatus `json:"network,omitempty"`
 
 	// LastHeartbeatTime is the last time the agent running on this host
-	// confirmed it was alive. clusterv1.Condition has no per-condition
+	// confirmed it was alive. metav1.Condition has no per-condition
 	// heartbeat/last-probe-time field (unlike corev1.NodeCondition), so this
 	// is tracked as a top-level status field rather than as part of the
 	// AgentConnected condition below. The management-cluster ByoHostReconciler
@@ -218,11 +220,11 @@ func init() {
 }
 
 // GetConditions gets the ByoHost status conditions
-func (byoHost *ByoHost) GetV1Beta1Conditions() clusterv1.Conditions {
+func (byoHost *ByoHost) GetConditions() []metav1.Condition {
 	return byoHost.Status.Conditions
 }
 
 // SetConditions sets the ByoHost status conditions
-func (byoHost *ByoHost) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
+func (byoHost *ByoHost) SetConditions(conditions []metav1.Condition) {
 	byoHost.Status.Conditions = conditions
 }

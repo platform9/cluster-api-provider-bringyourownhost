@@ -15,9 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	controllerruntime "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -142,7 +143,7 @@ func TestHostReconciler_HeartbeatSurvivesConcurrentConditionPatch(t *testing.T) 
 
 	installCond := conditions.Get(afterInstall, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
 	require.NotNil(t, installCond)
-	assert.Equal(t, corev1.ConditionTrue, installCond.Status)
+	assert.Equal(t, metav1.ConditionTrue, installCond.Status)
 
 	// join lands on its own reconcile (see host_reconciler.go) -- one more, fast, call to reach it
 	joinResult, err := r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
@@ -154,7 +155,7 @@ func TestHostReconciler_HeartbeatSurvivesConcurrentConditionPatch(t *testing.T) 
 
 	bootstrapCond := conditions.Get(updated, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
 	require.NotNil(t, bootstrapCond)
-	assert.Equal(t, corev1.ConditionTrue, bootstrapCond.Status)
+	assert.Equal(t, metav1.ConditionTrue, bootstrapCond.Status)
 
 	require.NotNil(t, updated.Status.LastHeartbeatTime)
 	assert.False(t, updated.Status.LastHeartbeatTime.Time.Before(lastSeenDuringRun),

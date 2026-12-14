@@ -16,8 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -200,10 +199,19 @@ func (r *ByoHostReconciler) reconcileHeartbeat(ctx context.Context, byoHost *inf
 	wasConnected := conditions.IsTrue(byoHost, infrastructurev1beta1.AgentConnected)
 	writeTime := lastHeartbeatWriteTime(byoHost)
 	if writeTime != nil && time.Since(writeTime.Time) < r.HeartbeatTimeoutPeriod {
-		conditions.MarkTrue(byoHost, infrastructurev1beta1.AgentConnected)
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionTrue,
+			Reason: infrastructurev1beta1.AgentConnectedReason,
+		})
 	} else {
 		logger.Info("Heartbeat timeout detected", "HeartbeatTimeoutPeriod", r.HeartbeatTimeoutPeriod)
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentConnected, infrastructurev1beta1.HeartbeatTimeoutReason, clusterv1.ConditionSeverityWarning, "Heartbeat timeout detected")
+		conditions.Set(byoHost, metav1.Condition{
+			Type:    infrastructurev1beta1.AgentConnected,
+			Status:  metav1.ConditionFalse,
+			Reason:  infrastructurev1beta1.HeartbeatTimeoutReason,
+			Message: "Heartbeat timeout detected",
+		})
 	}
 
 	if skew, exceeds := clockSkew(writeTime, byoHost.Status.LastHeartbeatTime); exceeds {

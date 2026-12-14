@@ -12,11 +12,19 @@ const (
 	// This condition is managed by the host agent. and it could be always true
 	// if the host is unmanaged; instead, in case of managed host, it depends
 	// on the node currently being hosting a ByoMachine or not.
-	K8sNodeBootstrapSucceeded clusterv1.ConditionType = "K8sNodeBootstrapSucceeded"
+	K8sNodeBootstrapSucceeded = "K8sNodeBootstrapSucceeded"
 
 	// K8sComponentsInstallationSucceeded documents if the required Kubernetes
 	// components are currently installed on the node.
-	K8sComponentsInstallationSucceeded clusterv1.ConditionType = "K8sComponentsInstallationSucceeded"
+	K8sComponentsInstallationSucceeded = "K8sComponentsInstallationSucceeded"
+
+	// K8sNodeBootstrapSucceededReason is the reason on K8sNodeBootstrapSucceeded
+	// when it is True.
+	K8sNodeBootstrapSucceededReason = "K8sNodeBootstrapSucceeded"
+
+	// K8sComponentsInstallationSucceededReason is the reason on
+	// K8sComponentsInstallationSucceeded when it is True.
+	K8sComponentsInstallationSucceededReason = "K8sComponentsInstallationSucceeded"
 
 	// WaitingForMachineRefReason indicates when a ByoHost is registered into a capacity pool and
 	// waiting for a byohost.Status.MachineRef to be assigned
@@ -62,7 +70,10 @@ const (
 	// reconcile tick — so this is instead cleared back to True on the
 	// *next* tick, once Status.AgentVersion has converged with
 	// DesiredAgent.Version.
-	AgentUpgradeSucceeded clusterv1.ConditionType = "AgentUpgradeSucceeded"
+	AgentUpgradeSucceeded = "AgentUpgradeSucceeded"
+
+	// AgentUpgradeSucceededReason is the reason on AgentUpgradeSucceeded when it is True.
+	AgentUpgradeSucceededReason = "AgentUpgradeSucceeded"
 
 	// AgentPackagePullFailedReason indicates `imgpkg pull` of
 	// DesiredAgent.PackageURL failed.
@@ -111,14 +122,17 @@ const (
 const (
 	// AgentConnected reports whether the host agent has written a heartbeat
 	// (ByoHost.Status.LastHeartbeatTime) within HeartbeatTimeoutPeriod.
-	AgentConnected clusterv1.ConditionType = "AgentConnected"
+	AgentConnected = "AgentConnected"
+
+	// AgentConnectedReason is the reason on AgentConnected when it is True.
+	AgentConnectedReason = "AgentConnected"
 
 	// HeartbeatTimeoutReason is used when a heartbeat has not been received
 	// within HeartbeatTimeoutPeriod (or has never been received at all).
 	//
-	// IMPORTANT: always pass a static message to conditions.MarkFalse for
-	// this reason — never a dynamic message (e.g. embedding elapsed time).
-	// conditions.Set's hasSameState check compares Message too, so a
+	// IMPORTANT: always pass a static message when setting AgentConnected=False
+	// with this reason — never a dynamic message (e.g. embedding elapsed
+	// time). conditions.Set compares Message too, so a
 	// dynamic message would make every reconcile look like a real state
 	// change, defeating patch.Helper's no-op diffing and causing a real
 	// write every HeartbeatTimeoutPeriod even while steadily disconnected.

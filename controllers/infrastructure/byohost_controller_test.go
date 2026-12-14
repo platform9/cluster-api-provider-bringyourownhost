@@ -22,8 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -236,9 +235,8 @@ func TestByohostController_Heartbeat(t *testing.T) {
 		require.NoError(t, k8sManager.GetClient().Get(context.Background(), key, updated))
 		cond := conditions.Get(updated, infrastructurev1beta1.AgentConnected)
 		require.NotNil(t, cond)
-		assert.Equal(t, corev1.ConditionFalse, cond.Status)
+		assert.Equal(t, metav1.ConditionFalse, cond.Status)
 		assert.Equal(t, infrastructurev1beta1.HeartbeatTimeoutReason, cond.Reason)
-		assert.Equal(t, clusterv1.ConditionSeverityWarning, cond.Severity)
 		assert.Equal(t, "Heartbeat timeout detected", cond.Message)
 	})
 

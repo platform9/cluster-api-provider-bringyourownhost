@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -107,12 +107,11 @@ var _ = Describe("Byohost Agent Tests", func() {
 			err := k8sClient.Get(ctx, byoHostLookupKey, updatedByoHost)
 			Expect(err).ToNot(HaveOccurred())
 			k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-			Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-				Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-				Status:   corev1.ConditionFalse,
-				Reason:   infrastructurev1beta1.WaitingForMachineRefReason,
-				Severity: clusterv1.ConditionSeverityInfo,
-			}))
+			Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
+				Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+				Status: metav1.ConditionFalse,
+				Reason: infrastructurev1beta1.WaitingForMachineRefReason,
+			}, conditions.IgnoreLastTransitionTime(true)))
 		})
 
 		Context("When MachineRef is set", func() {
@@ -141,17 +140,20 @@ var _ = Describe("Byohost Agent Tests", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				byoHostRegistrationSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-				Expect(*byoHostRegistrationSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.BootstrapDataSecretUnavailableReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(*byoHostRegistrationSucceeded).To(conditions.MatchCondition(metav1.Condition{
+					Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.BootstrapDataSecretUnavailableReason,
+				}, conditions.IgnoreLastTransitionTime(true)))
 			})
 
 			It("should return an error if we fail to load the bootstrap secret", func(ctx SpecContext) {
 				// host_reconciler.go returns before reading BootstrapSecret unless install is already marked done; mark it here since this test isn't exercising install.
-				conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+				conditions.Set(byoHost, metav1.Condition{
+					Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+					Status: metav1.ConditionTrue,
+					Reason: infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+				})
 				byoHost.Spec.BootstrapSecret = &corev1.ObjectReference{
 					Kind:      kindSecret,
 					Namespace: nonExistentName,
@@ -216,10 +218,11 @@ runCmd:
 					Expect(err).ToNot(HaveOccurred())
 
 					k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-					Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+					Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
 						Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-						Status: corev1.ConditionTrue,
-					}))
+						Status: metav1.ConditionTrue,
+						Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+					}, conditions.IgnoreLastTransitionTime(true)))
 
 					// assert events
 					events := eventutils.CollectEvents(recorder.Events)
@@ -240,12 +243,11 @@ runCmd:
 					Expect(err).ToNot(HaveOccurred())
 
 					byoHostRegistrationSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
-					Expect(*byoHostRegistrationSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-						Type:     infrastructurev1beta1.K8sComponentsInstallationSucceeded,
-						Status:   corev1.ConditionFalse,
-						Reason:   infrastructurev1beta1.K8sInstallationSecretUnavailableReason,
-						Severity: clusterv1.ConditionSeverityInfo,
-					}))
+					Expect(*byoHostRegistrationSucceeded).To(conditions.MatchCondition(metav1.Condition{
+						Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+						Status: metav1.ConditionFalse,
+						Reason: infrastructurev1beta1.K8sInstallationSecretUnavailableReason,
+					}, conditions.IgnoreLastTransitionTime(true)))
 				})
 
 				It("should return an error if we fail to load the installation secret", func(ctx SpecContext) {
@@ -331,10 +333,11 @@ runCmd:
 						Expect(err).ToNot(HaveOccurred())
 
 						k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
 							Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-							Status: corev1.ConditionTrue,
-						}))
+							Status: metav1.ConditionTrue,
+							Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 
 						// assert events
 						events := eventutils.CollectEvents(recorder.Events)
@@ -386,12 +389,11 @@ runCmd:
 						Expect(conditions.IsTrue(afterFirst, infrastructurev1beta1.K8sComponentsInstallationSucceeded)).To(BeTrue(),
 							"install must not be re-run on retry")
 						k8sNodeBootstrapSucceeded := conditions.Get(afterFirst, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-							Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-							Status:   corev1.ConditionFalse,
-							Reason:   infrastructurev1beta1.CloudInitExecutionFailedReason,
-							Severity: clusterv1.ConditionSeverityError,
-						}))
+						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
+							Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+							Status: metav1.ConditionFalse,
+							Reason: infrastructurev1beta1.CloudInitExecutionFailedReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 
 						// simulate the secret getting fixed (e.g. CABPK recreating the token) before the next reconcile
 						latest = &corev1.Secret{}
@@ -408,14 +410,19 @@ runCmd:
 						afterSecond := &infrastructurev1beta1.ByoHost{}
 						Expect(k8sClient.Get(ctx, byoHostLookupKey, afterSecond)).To(Succeed())
 						k8sNodeBootstrapSucceeded = conditions.Get(afterSecond, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
 							Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-							Status: corev1.ConditionTrue,
-						}))
+							Status: metav1.ConditionTrue,
+							Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 					})
 
 					It("should set K8sNodeBootstrapSucceeded to false with Reason CloudInitExecutionFailedReason if the bootstrap execution fails", func(ctx SpecContext) {
-						conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+						conditions.Set(byoHost, metav1.Condition{
+							Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+							Status: metav1.ConditionTrue,
+							Reason: infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+						})
 						Expect(patchHelper.Patch(ctx, byoHost, patch.WithStatusObservedGeneration{})).NotTo(HaveOccurred())
 
 						fakeCommandRunner.RunCmdReturns(errors.New("I failed"))
@@ -432,12 +439,11 @@ runCmd:
 						Expect(err).ToNot(HaveOccurred())
 
 						k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-							Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-							Status:   corev1.ConditionFalse,
-							Reason:   infrastructurev1beta1.CloudInitExecutionFailedReason,
-							Severity: clusterv1.ConditionSeverityError,
-						}))
+						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
+							Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+							Status: metav1.ConditionFalse,
+							Reason: infrastructurev1beta1.CloudInitExecutionFailedReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 
 						// assert events
 						events := eventutils.CollectEvents(recorder.Events)
@@ -544,10 +550,11 @@ runCmd:
 						Expect(err).ToNot(HaveOccurred())
 
 						K8sComponentsInstallationSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
-						Expect(*K8sComponentsInstallationSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+						Expect(*K8sComponentsInstallationSucceeded).To(conditions.MatchCondition(metav1.Condition{
 							Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
-							Status: corev1.ConditionTrue,
-						}))
+							Status: metav1.ConditionTrue,
+							Reason: infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 					})
 
 					It("should requeue immediately after install regardless of HeartbeatInterval", func(ctx SpecContext) {
@@ -587,10 +594,11 @@ runCmd:
 						Expect(err).ToNot(HaveOccurred())
 
 						k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+						Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
 							Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-							Status: corev1.ConditionTrue,
-						}))
+							Status: metav1.ConditionTrue,
+							Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+						}, conditions.IgnoreLastTransitionTime(true)))
 
 						// assert events
 						events := eventutils.CollectEvents(recorder.Events)
@@ -677,8 +685,16 @@ runCmd:
 					infrastructurev1beta1.BundleLookupBaseRegistryAnnotation: testBundleLookupBaseRegistry,
 					infrastructurev1beta1.K8sVersionAnnotation:               testK8sVersion,
 				}
-				conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-				conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+				conditions.Set(byoHost, metav1.Condition{
+					Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+					Status: metav1.ConditionTrue,
+					Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+				})
+				conditions.Set(byoHost, metav1.Condition{
+					Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+					Status: metav1.ConditionTrue,
+					Reason: infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+				})
 				Expect(patchHelper.Patch(ctx, byoHost, patch.WithStatusObservedGeneration{})).NotTo(HaveOccurred())
 			})
 
@@ -687,8 +703,11 @@ runCmd:
 				patchHelper, err = patch.NewHelper(byoHost, k8sClient)
 				Expect(err).ShouldNot(HaveOccurred())
 
-				conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded,
-					infrastructurev1beta1.K8sComponentsInstallationFailedReason, clusterv1.ConditionSeverityInfo, "")
+				conditions.Set(byoHost, metav1.Condition{
+					Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.K8sComponentsInstallationFailedReason,
+				})
 				Expect(patchHelper.Patch(ctx, byoHost, patch.WithStatusObservedGeneration{})).NotTo(HaveOccurred())
 				result, reconcilerErr := hostReconciler.Reconcile(ctx, controllerruntime.Request{
 					NamespacedName: byoHostLookupKey,
@@ -744,12 +763,11 @@ runCmd:
 					"UninstallationSecret reference should be cleared after successful cleanup")
 
 				k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.K8sNodeAbsentReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
+					Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+				}, conditions.IgnoreLastTransitionTime(true)))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
@@ -794,7 +812,7 @@ runCmd:
 				Expect(k8sClient.Get(ctx, byoHostLookupKey, reloadedHost)).NotTo(HaveOccurred())
 				k8sComponentsCond := conditions.Get(reloadedHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
 				Expect(k8sComponentsCond).NotTo(BeNil())
-				Expect(k8sComponentsCond.Status).To(Equal(corev1.ConditionFalse),
+				Expect(k8sComponentsCond.Status).To(Equal(metav1.ConditionFalse),
 					"K8sComponentsInstallationSucceeded must be False after reset so second reconcile skips kubeadm reset")
 
 				// Second reconcile: must NOT run kubeadm reset again
@@ -870,12 +888,11 @@ runCmd:
 				Expect(err).ToNot(HaveOccurred())
 
 				K8sComponentsInstallationSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
-				Expect(*K8sComponentsInstallationSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.K8sComponentsInstallationSucceeded,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.K8sNodeAbsentReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(*K8sComponentsInstallationSucceeded).To(conditions.MatchCondition(metav1.Condition{
+					Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+				}, conditions.IgnoreLastTransitionTime(true)))
 			})
 
 			It("It should reset byoHost.Spec.InstallationSecret if uninstall succeeds", func(ctx SpecContext) {
@@ -952,12 +969,11 @@ runCmd:
 				Expect(err).ToNot(HaveOccurred())
 
 				k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
-					Type:     infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-					Status:   corev1.ConditionFalse,
-					Reason:   infrastructurev1beta1.K8sNodeAbsentReason,
-					Severity: clusterv1.ConditionSeverityInfo,
-				}))
+				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
+					Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+				}, conditions.IgnoreLastTransitionTime(true)))
 			})
 
 			It("should return error if host cleanup failed", func(ctx SpecContext) {
@@ -974,10 +990,11 @@ runCmd:
 				Expect(err).ToNot(HaveOccurred())
 
 				k8sNodeBootstrapSucceeded := conditions.Get(updatedByoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
-				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(clusterv1.Condition{
+				Expect(*k8sNodeBootstrapSucceeded).To(conditions.MatchCondition(metav1.Condition{
 					Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
-					Status: corev1.ConditionTrue,
-				}))
+					Status: metav1.ConditionTrue,
+					Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+				}, conditions.IgnoreLastTransitionTime(true)))
 
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)

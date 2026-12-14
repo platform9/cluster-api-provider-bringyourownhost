@@ -18,10 +18,11 @@ import (
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/version"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/cluster-api/util/predicates"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -147,13 +148,21 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 
 	if byoHost.Status.MachineRef == nil {
 		logger.Info("Machine ref not yet set")
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.WaitingForMachineRefReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.WaitingForMachineRefReason,
+		})
 		return ctrl.Result{}, nil
 	}
 
 	if byoHost.Spec.BootstrapSecret == nil {
 		logger.Info("BootstrapDataSecret not ready")
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.BootstrapDataSecretUnavailableReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.BootstrapDataSecretUnavailableReason,
+		})
 		return ctrl.Result{}, nil
 	}
 
@@ -164,7 +173,11 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		} else if !conditions.IsTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded) {
 			if byoHost.Spec.InstallationSecret == nil {
 				logger.Info("InstallationSecret not ready")
-				conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sInstallationSecretUnavailableReason, clusterv1.ConditionSeverityInfo, "")
+				conditions.Set(byoHost, metav1.Condition{
+					Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+					Status: metav1.ConditionFalse,
+					Reason: infrastructurev1beta1.K8sInstallationSecretUnavailableReason,
+				})
 				return ctrl.Result{}, nil
 			}
 			err := r.executeInstallerController(ctx, byoHost)
@@ -172,7 +185,11 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 				return ctrl.Result{}, err
 			}
 			r.Recorder.Event(byoHost, corev1.EventTypeNormal, "InstallScriptExecutionSucceeded", "install script executed")
-			conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
+			conditions.Set(byoHost, metav1.Condition{
+				Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+				Status: metav1.ConditionTrue,
+				Reason: infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+			})
 
 			// Stop here instead of reading BootstrapSecret and joining right away: install has no time bound, so the kubeadm join token it contains could be rotated while we wait. Requeue immediately (not tied to HeartbeatInterval) so the next reconcile reads it fresh right before joining, with nothing slow in between.
 			return ctrl.Result{Requeue: true}, nil
@@ -191,7 +208,11 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		if err != nil {
 			logger.Error(err, "error cleaning up k8s directories, please delete it manually for reconcile to proceed.")
 			r.Recorder.Event(byoHost, corev1.EventTypeWarning, "CleanK8sDirectoriesFailed", "clean k8s directories failed")
-			conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.CleanK8sDirectoriesFailedReason, clusterv1.ConditionSeverityError, "")
+			conditions.Set(byoHost, metav1.Condition{
+				Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+				Status: metav1.ConditionFalse,
+				Reason: infrastructurev1beta1.CleanK8sDirectoriesFailedReason,
+			})
 			return ctrl.Result{}, err
 		}
 
@@ -211,12 +232,21 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 			}
 			r.Recorder.Event(byoHost, corev1.EventTypeWarning, "BootstrapK8sNodeFailed", message)
 			_ = r.resetNode(ctx, byoHost)
-			conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.CloudInitExecutionFailedReason, clusterv1.ConditionSeverityError, "%s", reason)
+			conditions.Set(byoHost, metav1.Condition{
+				Type:    infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+				Status:  metav1.ConditionFalse,
+				Reason:  infrastructurev1beta1.CloudInitExecutionFailedReason,
+				Message: reason,
+			})
 			return ctrl.Result{}, err
 		}
 		logger.Info("k8s node successfully bootstrapped")
 		r.Recorder.Event(byoHost, corev1.EventTypeNormal, "BootstrapK8sNodeSucceeded", "k8s Node Bootstraped")
-		conditions.MarkTrue(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+			Status: metav1.ConditionTrue,
+			Reason: infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+		})
 	}
 
 	return ctrl.Result{}, nil
@@ -253,7 +283,11 @@ func (r *HostReconciler) executeInstallerController(ctx context.Context, byoHost
 	if err != nil {
 		logger.Error(err, "error executing installation script")
 		r.Recorder.Event(byoHost, corev1.EventTypeWarning, "InstallScriptExecutionFailed", "install script execution failed")
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sComponentsInstallationFailedReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.K8sComponentsInstallationFailedReason,
+		})
 		return err
 	}
 	return nil
@@ -275,7 +309,11 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 		// successful upgrade itself never reaches this line directly: it
 		// re-execs and never returns, so convergence is only ever observed
 		// on the tick after.
-		conditions.MarkTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentUpgradeSucceeded,
+			Status: metav1.ConditionTrue,
+			Reason: infrastructurev1beta1.AgentUpgradeSucceededReason,
+		})
 		return nil
 	}
 	if desiredAgent.PackageURL == "" {
@@ -348,7 +386,11 @@ func (r *HostReconciler) fetchAgentUpgradePackage(ctx context.Context, byoHost *
 func (r *HostReconciler) failAgentUpgrade(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, err error, logMsg, eventReason, conditionReason string) error {
 	ctrl.LoggerFrom(ctx).Error(err, logMsg)
 	r.Recorder.Event(byoHost, corev1.EventTypeWarning, eventReason, logMsg)
-	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded, conditionReason, clusterv1.ConditionSeverityWarning, "")
+	conditions.Set(byoHost, metav1.Condition{
+		Type:   infrastructurev1beta1.AgentUpgradeSucceeded,
+		Status: metav1.ConditionFalse,
+		Reason: conditionReason,
+	})
 	return err
 }
 
@@ -478,12 +520,16 @@ func (r *HostReconciler) hostCleanUp(ctx context.Context, byoHost *infrastructur
 	// Guard kubeadm reset behind the installation condition — only run if k8s was installed.
 	// MarkFalse immediately after reset so retries skip reset and only retry the uninstall script.
 	k8sComponentsInstallationSucceeded := conditions.Get(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded)
-	if k8sComponentsInstallationSucceeded != nil && k8sComponentsInstallationSucceeded.Status == corev1.ConditionTrue {
+	if k8sComponentsInstallationSucceeded != nil && k8sComponentsInstallationSucceeded.Status == metav1.ConditionTrue {
 		err := r.resetNode(ctx, byoHost)
 		if err != nil {
 			return err
 		}
-		conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sNodeAbsentReason, clusterv1.ConditionSeverityInfo, "")
+		conditions.Set(byoHost, metav1.Condition{
+			Type:   infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+		})
 		// so a retry doesn't restore the condition and reset again
 		delete(byoHost.Annotations, infrastructurev1beta1.K8sInstalledForAnnotation)
 	} else {
@@ -524,7 +570,11 @@ func (r *HostReconciler) hostCleanUp(ctx context.Context, byoHost *infrastructur
 	} else if r.SkipK8sInstallation {
 		logger.Info("Skipping uninstallation of k8s components")
 	}
-	conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.K8sNodeAbsentReason, clusterv1.ConditionSeverityInfo, "")
+	conditions.Set(byoHost, metav1.Condition{
+		Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+		Status: metav1.ConditionFalse,
+		Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+	})
 
 	err := r.removeSentinelFile(ctx, byoHost)
 	if err != nil {
@@ -538,7 +588,11 @@ func (r *HostReconciler) hostCleanUp(ctx context.Context, byoHost *infrastructur
 
 	byoHost.Spec.InstallationSecret = nil
 	r.removeAnnotations(ctx, byoHost)
-	conditions.MarkFalse(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.K8sNodeAbsentReason, clusterv1.ConditionSeverityInfo, "")
+	conditions.Set(byoHost, metav1.Condition{
+		Type:   infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+		Status: metav1.ConditionFalse,
+		Reason: infrastructurev1beta1.K8sNodeAbsentReason,
+	})
 	return nil
 }
 
@@ -628,11 +682,20 @@ func (r *HostReconciler) removeAnnotations(ctx context.Context, byoHost *infrast
 }
 
 var installAnnotations = []struct {
-	condition  clusterv1.ConditionType
+	condition  string
+	reason     string
 	annotation string
 }{
-	{infrastructurev1beta1.K8sComponentsInstallationSucceeded, infrastructurev1beta1.K8sInstalledForAnnotation},
-	{infrastructurev1beta1.K8sNodeBootstrapSucceeded, infrastructurev1beta1.K8sBootstrappedForAnnotation},
+	{
+		condition:  infrastructurev1beta1.K8sComponentsInstallationSucceeded,
+		reason:     infrastructurev1beta1.K8sComponentsInstallationSucceededReason,
+		annotation: infrastructurev1beta1.K8sInstalledForAnnotation,
+	},
+	{
+		condition:  infrastructurev1beta1.K8sNodeBootstrapSucceeded,
+		reason:     infrastructurev1beta1.K8sNodeBootstrapSucceededReason,
+		annotation: infrastructurev1beta1.K8sBootstrappedForAnnotation,
+	},
 }
 
 // syncInstallAnnotations copies true install conditions to annotations, and sets
@@ -651,7 +714,11 @@ func syncInstallAnnotations(byoHost *infrastructurev1beta1.ByoHost) {
 			}
 			byoHost.Annotations[a.annotation] = machine
 		case byoHost.Annotations[a.annotation] == machine:
-			conditions.MarkTrue(byoHost, a.condition)
+			conditions.Set(byoHost, metav1.Condition{
+				Type:   a.condition,
+				Status: metav1.ConditionTrue,
+				Reason: a.reason,
+			})
 		}
 	}
 }

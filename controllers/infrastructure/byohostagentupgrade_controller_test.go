@@ -16,8 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -44,9 +43,17 @@ func newCohortHost(t *testing.T, cohort, namePrefix string, connected bool, agen
 	require.NoError(t, err)
 	host.Status.AgentVersion = agentVersion
 	if connected {
-		conditions.MarkTrue(host, infrastructurev1beta1.AgentConnected)
+		conditions.Set(host, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionTrue,
+			Reason: infrastructurev1beta1.AgentConnectedReason,
+		})
 	} else {
-		conditions.MarkFalse(host, infrastructurev1beta1.AgentConnected, infrastructurev1beta1.HeartbeatTimeoutReason, clusterv1.ConditionSeverityWarning, "")
+		conditions.Set(host, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.HeartbeatTimeoutReason,
+		})
 	}
 	require.NoError(t, helper.Patch(context.Background(), host))
 	return host
@@ -156,7 +163,11 @@ func TestByoHostAgentUpgradeController_PreexistingDisconnectionBlocksAndSelfReso
 
 	// The unrelated host recovers.
 	patchHost(t, downHost, func(h *infrastructurev1beta1.ByoHost) {
-		conditions.MarkTrue(h, infrastructurev1beta1.AgentConnected)
+		conditions.Set(h, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionTrue,
+			Reason: infrastructurev1beta1.AgentConnectedReason,
+		})
 	})
 
 	upgrade = reconcileUpgrade(t, upgrade)
@@ -186,7 +197,11 @@ func TestByoHostAgentUpgradeController_InFlightAndDisconnectedCountsOnce(t *test
 	// The picked host is now both in-flight (assigned, not yet converged)
 	// AND disconnected (e.g. mid syscall.Exec) at the same time.
 	patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
-		conditions.MarkFalse(h, infrastructurev1beta1.AgentConnected, infrastructurev1beta1.HeartbeatTimeoutReason, clusterv1.ConditionSeverityWarning, "")
+		conditions.Set(h, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.HeartbeatTimeoutReason,
+		})
 	})
 
 	upgrade = reconcileUpgrade(t, upgrade)
@@ -221,7 +236,11 @@ func TestByoHostAgentUpgradeController_ConvergedThenDisconnectedBlocksNextBatchW
 
 	// ...then, moments later, the first (already-converged) host crashes.
 	patchHost(t, first, func(h *infrastructurev1beta1.ByoHost) {
-		conditions.MarkFalse(h, infrastructurev1beta1.AgentConnected, infrastructurev1beta1.HeartbeatTimeoutReason, clusterv1.ConditionSeverityWarning, "")
+		conditions.Set(h, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentConnected,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.HeartbeatTimeoutReason,
+		})
 	})
 
 	upgrade = reconcileUpgrade(t, upgrade)
@@ -263,7 +282,11 @@ func TestByoHostAgentUpgradeController_ExplicitFailureHaltsPermanently(t *testin
 	require.Equal(t, "v2.0.0", desiredVersion(refreshHost(t, host)))
 
 	patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
-		conditions.MarkFalse(h, infrastructurev1beta1.AgentUpgradeSucceeded, infrastructurev1beta1.PackageInstallFailedReason, clusterv1.ConditionSeverityWarning, "")
+		conditions.Set(h, metav1.Condition{
+			Type:   infrastructurev1beta1.AgentUpgradeSucceeded,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.PackageInstallFailedReason,
+		})
 	})
 
 	upgrade = reconcileUpgrade(t, upgrade)

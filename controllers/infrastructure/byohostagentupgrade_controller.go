@@ -13,8 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -91,10 +90,18 @@ func (r *ByoHostAgentUpgradeReconciler) Reconcile(ctx context.Context, req ctrl.
 
 	if len(summary.unavailable) >= maxUnavailable {
 		upgrade.Status.UnavailableCount = clampToInt32(len(summary.unavailable))
-		conditions.MarkFalse(upgrade, infrastructurev1beta1.RolloutAvailable, infrastructurev1beta1.InsufficientAvailabilityBudgetReason, clusterv1.ConditionSeverityWarning, "")
+		conditions.Set(upgrade, metav1.Condition{
+			Type:   infrastructurev1beta1.RolloutAvailable,
+			Status: metav1.ConditionFalse,
+			Reason: infrastructurev1beta1.InsufficientAvailabilityBudgetReason,
+		})
 		return ctrl.Result{RequeueAfter: requeueInterval}, nil
 	}
-	conditions.MarkTrue(upgrade, infrastructurev1beta1.RolloutAvailable)
+	conditions.Set(upgrade, metav1.Condition{
+		Type:   infrastructurev1beta1.RolloutAvailable,
+		Status: metav1.ConditionTrue,
+		Reason: infrastructurev1beta1.RolloutAvailableReason,
+	})
 
 	picked, err := r.pickAndAssign(ctx, upgrade, &summary, maxUnavailable)
 	if err != nil {

@@ -13,9 +13,8 @@ import (
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/hostname"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/test/framework"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -80,7 +79,7 @@ func waitForByoHost(ctx context.Context, clusterProxy framework.ClusterProxy, na
 // this exercises BYOH's own condition-reporting path end to end (agent heartbeat ->
 // AgentConnected, agent bootstrap status -> K8sNodeBootstrapSucceeded/K8sComponentsInstallationSucceeded),
 // which a passing ApplyClusterTemplateAndWait does not by itself confirm.
-func AssertByoHostConditionsTrue(ctx context.Context, clusterProxy framework.ClusterProxy, namespace, containerHostName, specName string, conditionTypes ...clusterv1.ConditionType) {
+func AssertByoHostConditionsTrue(ctx context.Context, clusterProxy framework.ClusterProxy, namespace, containerHostName, specName string, conditionTypes ...string) {
 	for _, conditionType := range conditionTypes {
 		conditionType := conditionType
 		Eventually(func() bool {

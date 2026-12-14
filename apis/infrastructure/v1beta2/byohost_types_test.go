@@ -11,6 +11,10 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	celtest "k8s.io/apiextensions-apiserver/pkg/test"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/cluster-api/util/conditions"
+
+	infrastructurev1beta2 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 )
 
 const byoHostCRDPath = "../../../config/crd/bases/infrastructure.cluster.x-k8s.io_byohosts.yaml"
@@ -95,4 +99,30 @@ func TestByoHostSpec_IdentityImmutable(t *testing.T) {
 			assert.Contains(t, errs[0].Error(), wantMessage)
 		})
 	}
+}
+
+func TestByoHost_ConditionsRoundTrip(t *testing.T) {
+	h := &infrastructurev1beta2.ByoHost{}
+	conditions.Set(h, metav1.Condition{
+		Type:   infrastructurev1beta2.AgentConnected,
+		Status: metav1.ConditionTrue,
+		Reason: infrastructurev1beta2.AgentConnectedReason,
+	})
+
+	require.Len(t, h.GetConditions(), 1)
+	assert.Equal(t, infrastructurev1beta2.AgentConnectedReason, conditions.GetReason(h, infrastructurev1beta2.AgentConnected))
+}
+
+func TestByoHostAgentUpgrade_ConditionsRoundTrip(t *testing.T) {
+	u := &infrastructurev1beta2.ByoHostAgentUpgrade{}
+	conditions.Set(u, metav1.Condition{
+		Type:    infrastructurev1beta2.RolloutAvailable,
+		Status:  metav1.ConditionFalse,
+		Reason:  infrastructurev1beta2.InsufficientAvailabilityBudgetReason,
+		Message: "budget consumed",
+	})
+
+	require.Len(t, u.GetConditions(), 1)
+	assert.True(t, conditions.IsFalse(u, infrastructurev1beta2.RolloutAvailable))
+	assert.Equal(t, infrastructurev1beta2.InsufficientAvailabilityBudgetReason, conditions.GetReason(u, infrastructurev1beta2.RolloutAvailable))
 }

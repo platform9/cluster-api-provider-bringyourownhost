@@ -11,9 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	"sigs.k8s.io/cluster-api/util/conditions"
 	"sigs.k8s.io/cluster-api/util/patch"
 	controllerruntime "sigs.k8s.io/controller-runtime"
 
@@ -216,7 +217,7 @@ func TestHostReconciler_BootstrapFailureReason(t *testing.T) {
 
 			cond := conditions.Get(getByoHost(t, key), infrastructurev1beta1.K8sNodeBootstrapSucceeded)
 			require.NotNil(t, cond)
-			assert.Equal(t, corev1.ConditionFalse, cond.Status)
+			assert.Equal(t, metav1.ConditionFalse, cond.Status)
 			assert.Equal(t, infrastructurev1beta1.CloudInitExecutionFailedReason, cond.Reason)
 			assert.Equal(t, tc.wantReason, cond.Message)
 

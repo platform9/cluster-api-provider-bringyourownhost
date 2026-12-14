@@ -6,7 +6,6 @@ package v1beta2
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 )
 
 // ByoHostAgentUpgradePhase is the coarse-grained state of a
@@ -38,7 +37,10 @@ const (
 	// unrelated to this rollout having touched them. Not a failure, and not
 	// terminal: it clears back to True on its own once the budget frees up.
 	// See docs/proposals/agent-self-upgrade-adr.md §2.3 step 4.
-	RolloutAvailable clusterv1.ConditionType = "RolloutAvailable"
+	RolloutAvailable = "RolloutAvailable"
+
+	// RolloutAvailableReason is the reason on RolloutAvailable when it is True.
+	RolloutAvailableReason = "RolloutAvailable"
 
 	// InsufficientAvailabilityBudgetReason indicates
 	// |InFlight ∪ Disconnected| >= MaxUnavailable.
@@ -52,7 +54,7 @@ type ByoHostAgentUpgradeSpec struct {
 	// is no separate tenant/cohort concept: create this object in the
 	// namespace you want upgraded, and further narrow with Selector (e.g.
 	// by HostArchitectureLabel/HostOSFamilyLabel for a mixed fleet, or
-	// clusterv1.ClusterNameLabel for a single ByoCluster's hosts).
+	// the cluster.x-k8s.io/cluster-name label for a single ByoCluster's hosts).
 	Selector metav1.LabelSelector `json:"selector"`
 
 	// TargetVersion is the agent version this rollout converges selected
@@ -115,7 +117,10 @@ type ByoHostAgentUpgradeStatus struct {
 	FailedHosts []string `json:"failedHosts,omitempty"`
 
 	// +optional
-	Conditions clusterv1.Conditions `json:"conditions,omitempty"`
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 //+kubebuilder:object:root=true
@@ -151,11 +156,11 @@ func init() {
 }
 
 // GetConditions gets the ByoHostAgentUpgrade status conditions
-func (b *ByoHostAgentUpgrade) GetV1Beta1Conditions() clusterv1.Conditions {
+func (b *ByoHostAgentUpgrade) GetConditions() []metav1.Condition {
 	return b.Status.Conditions
 }
 
 // SetConditions sets the ByoHostAgentUpgrade status conditions
-func (b *ByoHostAgentUpgrade) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
+func (b *ByoHostAgentUpgrade) SetConditions(conditions []metav1.Condition) {
 	b.Status.Conditions = conditions
 }
