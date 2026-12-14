@@ -216,7 +216,10 @@ func (m *Migrator) migrateDependents(ctx context.Context, gvk schema.GroupVersio
 		for i := range list.Items {
 			obj := &list.Items[i]
 			obj.SetGroupVersionKind(gvk)
-			if !slices.ContainsFunc(obj.OwnerReferences, isLegacyBYOHOwner) {
+			legacy := slices.ContainsFunc(obj.OwnerReferences, func(ref metav1.OwnerReference) bool {
+				return isLegacyBYOHOwner(&ref)
+			})
+			if !legacy {
 				continue
 			}
 			if err := m.migrateDependent(ctx, obj); err != nil {
@@ -270,7 +273,7 @@ func (m *Migrator) migrateDependent(ctx context.Context, obj *metav1.PartialObje
 // isLegacyBYOHOwner reports whether ref points at a BYOH object at an API
 // version other than v1beta2. Other infrastructure providers share the
 // group, so the kind must be a BYOH kind too.
-func isLegacyBYOHOwner(ref metav1.OwnerReference) bool {
+func isLegacyBYOHOwner(ref *metav1.OwnerReference) bool {
 	gv, err := schema.ParseGroupVersion(ref.APIVersion)
 	if err != nil || gv.Group != infrav1.GroupVersion.Group || gv.Version == infrav1.GroupVersion.Version {
 		return false
@@ -286,7 +289,7 @@ func migrateOwnerReferences(obj metav1.Object) bool {
 	refs := obj.GetOwnerReferences()
 	changed := false
 	for i := range refs {
-		if isLegacyBYOHOwner(refs[i]) {
+		if isLegacyBYOHOwner(&refs[i]) {
 			refs[i].APIVersion = infrav1.GroupVersion.String()
 			changed = true
 		}
