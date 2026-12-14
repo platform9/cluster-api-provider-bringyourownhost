@@ -24,7 +24,7 @@ below is partly aimed at)
   parses `--version` and prints `version.Get()` (`agent/version/version.go:33-46`,
   ldflags-populated by `hack/version.sh` at build time) to stdout, then exits. It is never sent
   to the API server.
-- `ByoHostStatus` (`apis/infrastructure/v1beta1/byohost_types.go:67-96`) has no agent-version
+- `ByoHostStatus` (`apis/infrastructure/v1beta2/byohost_types.go:67-96`) has no agent-version
   field of any kind. There is no way, from `kubectl` or any controller, to know what agent
   binary version is running on a given host — the only way to check today is to SSH in and run
   `byoh-hostagent --version` by hand, once per host.
@@ -33,7 +33,7 @@ below is partly aimed at)
   `agent/reconciler/host_reconciler.go:41,103-109`), and the management-cluster
   `ByoHostReconciler` turns that into the `AgentConnected` condition
   (`controllers/infrastructure/byohost_controller.go:31,94,104-108`;
-  `apis/infrastructure/v1beta1/condition_consts.go:84-96`). That tells you **"is the agent
+  `apis/infrastructure/v1beta2/condition_consts.go:84-96`). That tells you **"is the agent
   alive"** — it says nothing about **"is it running the version I expect."** Those are two
   different questions, and today only the first one is answerable without SSH.
 - Separately, `ByoHost` has no stable notion of *which machine* it actually is. Its name, its
@@ -195,12 +195,12 @@ than it used to stays undetectable.
 
 | Claim | Location |
 |---|---|
-| No agent-version field anywhere in `ByoHost`/`ByoHostStatus` today | `apis/infrastructure/v1beta1/byohost_types.go:67-96` |
+| No agent-version field anywhere in `ByoHost`/`ByoHostStatus` today | `apis/infrastructure/v1beta2/byohost_types.go:67-96` |
 | Agent version only ever printed via `--version`, never reported to the API server | `agent/main.go:100,144-148`; `agent/version/version.go:33-46` |
 | `GitVersion` and friends are package-level vars, settable directly in tests | `agent/version/version.go:11-18` |
 | `ByoHost` name/CN/certificate identity all derive from `os.Hostname()`, flagged as a risk | `onboarding-adr.md` §4.5 |
 | Hosts detach and rejoin the capacity pool, so `ByoHost` identity outlives any one cluster attachment | `test/e2e/byohost_reuse_test.go` |
 | Existing injectable-reader idiom for host facts, mirrored for `/etc/machine-id` | `agent/registration/host_registrar.go:145-174` (`getHostInfo`, `getOperatingSystem`) |
 | Heartbeat write cadence this design reuses (agent side) | `agent/reconciler/host_reconciler.go:41,103-109` |
-| `AgentConnected` computed from `LastHeartbeatTime` vs. `HeartbeatTimeoutPeriod` (management side) — the liveness half of validation this ADR pairs with | `controllers/infrastructure/byohost_controller.go:31,94,104-108`; `apis/infrastructure/v1beta1/condition_consts.go:84-96` |
+| `AgentConnected` computed from `LastHeartbeatTime` vs. `HeartbeatTimeoutPeriod` (management side) — the liveness half of validation this ADR pairs with | `controllers/infrastructure/byohost_controller.go:31,94,104-108`; `apis/infrastructure/v1beta2/condition_consts.go:84-96` |
 | Existing docker-backed e2e host harness and container-copy helper this plan's e2e spec builds on | `test/e2e/docker_helper.go:48,70,167-336`; `test/e2e/cluster_upgrade_test.go:65-103` |

@@ -18,7 +18,7 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 	capiv1beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1" //nolint:staticcheck // tracked for follow-up migration off the deprecated API
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/cmd/byohctl/client"
 )
 

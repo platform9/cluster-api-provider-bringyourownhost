@@ -10,14 +10,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig
+      path: /mutate-infrastructure-cluster-x-k8s-io-v1beta2-bootstrapkubeconfig
   failurePolicy: Fail
   name: mbootstrapkubeconfig.kb.io
   rules:
   - apiGroups:
     - infrastructure.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     resources:
@@ -29,14 +29,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-infrastructure-cluster-x-k8s-io-v1beta1-byohost
+      path: /mutate-infrastructure-cluster-x-k8s-io-v1beta2-byohost
   failurePolicy: Fail
   name: mbyohost.kb.io
   rules:
   - apiGroups:
     - infrastructure.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     resources:
@@ -54,14 +54,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig
+      path: /validate-infrastructure-cluster-x-k8s-io-v1beta2-bootstrapkubeconfig
   failurePolicy: Fail
   name: vbootstrapkubeconfig.kb.io
   rules:
   - apiGroups:
     - infrastructure.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE
@@ -76,14 +76,14 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost
+      path: /validate-infrastructure-cluster-x-k8s-io-v1beta2-byohost
   failurePolicy: Fail
   name: vbyohost.kb.io
   rules:
   - apiGroups:
     - infrastructure.cluster.x-k8s.io
     apiVersions:
-    - v1beta1
+    - v1beta2
     operations:
     - CREATE
     - UPDATE

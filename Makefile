@@ -130,7 +130,7 @@ verify-generated: ## Run every generator and fail if a generated file differs fr
 		echo "verify-generated needs a tree with no tracked changes: commit or stash first"; \
 		exit 1; \
 	fi
-	$(MAKE) generate manifests cluster-templates-v1beta1 cluster-templates-e2e helm
+	$(MAKE) generate manifests cluster-templates-v1beta2 cluster-templates-e2e helm
 	@if [ -n "$$(git status --porcelain -- $(GENERATED_PATHS))" ]; then \
 		echo "Generated files are out of date. Commit the result:"; \
 		git status --porcelain -- $(GENERATED_PATHS); \
@@ -274,9 +274,9 @@ test-packaging: build-packaging-test-image prepare-byoh-docker-host-image ## Run
 prepare-byoh-docker-host-image-dev:
 	docker build test/e2e -f docs/BYOHDockerFileDev -t ${BYOH_BASE_IMG_DEV}
 
-cluster-templates-v1beta1: kustomize ## Generate cluster templates for v1beta1
-	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta1/templates/vm --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta1/templates/vm/cluster-template.yaml
-	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta1/templates/docker --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta1/templates/docker/cluster-template.yaml
+cluster-templates-v1beta2: kustomize ## Generate cluster templates for v1beta2
+	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta2/templates/vm --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta2/templates/vm/cluster-template.yaml
+	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta2/templates/docker --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta2/templates/docker/cluster-template.yaml
 
 ##@ Test
 
@@ -297,7 +297,7 @@ controller-test: ## Run controller tests
 	source ./scripts/fetch_ext_bins.sh; fetch_tools; setup_envs; $(GINKGO) --randomize-all --coverprofile cover.out --vv controllers/infrastructure
 
 webhook-test: ## Run webhook tests
-	source ./scripts/fetch_ext_bins.sh; fetch_tools; setup_envs; $(GINKGO) --coverprofile cover.out apis/infrastructure/v1beta1
+	source ./scripts/fetch_ext_bins.sh; fetch_tools; setup_envs; $(GINKGO) --coverprofile cover.out apis/infrastructure/v1beta2
 
 # CI will download the agent bundle from the saved artifacts if SKIP_BUILD is set.
 ifdef SKIP_BUILD
@@ -313,10 +313,10 @@ test-e2e: take-user-input docker-build prepare-byoh-docker-host-image kustomize 
 	    -e2e.skip-resource-cleanup=$(SKIP_RESOURCE_CLEANUP) -e2e.use-existing-cluster=$(USE_EXISTING_CLUSTER) \
 		-e2e.existing-cluster-kubeconfig-path=$(EXISTING_CLUSTER_BYOHOSTCONFIG_PATH)
 
-cluster-templates: kustomize cluster-templates-v1beta1
+cluster-templates: kustomize cluster-templates-v1beta2
 
 cluster-templates-e2e: kustomize
-	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta1/templates/e2e --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta1/templates/e2e/cluster-template.yaml
+	$(KUSTOMIZE) build $(BYOH_TEMPLATES)/v1beta2/templates/e2e --load-restrictor LoadRestrictionsNone > $(BYOH_TEMPLATES)/v1beta2/templates/e2e/cluster-template.yaml
 
 linux-vm-image: ## Build the Linux container image used by the *-linux-vm targets
 	docker build --build-arg GO_VERSION=$(GO_VERSION) -f hack/docker/linux-test-runner.Dockerfile -t $(LINUX_VM_IMG) .
@@ -446,12 +446,12 @@ $(RELEASE_DIR):
 build-release-artifacts: build-cluster-templates build-infra-yaml build-metadata-yaml build-host-agent-binary ## Builds release artifacts
 
 build-cluster-templates: $(RELEASE_DIR) cluster-templates
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/docker/cluster-template.yaml $(RELEASE_DIR)/cluster-template-docker.yaml
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/docker/cluster-template-topology-docker.yaml $(RELEASE_DIR)/cluster-template-topology-docker.yaml
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/docker/clusterclass-quickstart-docker.yaml $(RELEASE_DIR)/clusterclass-quickstart-docker.yaml
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/vm/cluster-template.yaml $(RELEASE_DIR)/cluster-template.yaml
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/vm/cluster-template-topology.yaml $(RELEASE_DIR)/cluster-template-topology.yaml
-	cp $(BYOH_TEMPLATES)/v1beta1/templates/vm/clusterclass-quickstart.yaml $(RELEASE_DIR)/clusterclass-quickstart.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/docker/cluster-template.yaml $(RELEASE_DIR)/cluster-template-docker.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/docker/cluster-template-topology-docker.yaml $(RELEASE_DIR)/cluster-template-topology-docker.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/docker/clusterclass-quickstart-docker.yaml $(RELEASE_DIR)/clusterclass-quickstart-docker.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/vm/cluster-template.yaml $(RELEASE_DIR)/cluster-template.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/vm/cluster-template-topology.yaml $(RELEASE_DIR)/cluster-template-topology.yaml
+	cp $(BYOH_TEMPLATES)/v1beta2/templates/vm/clusterclass-quickstart.yaml $(RELEASE_DIR)/clusterclass-quickstart.yaml
 
 
 build-infra-yaml:kustomize ## Generate infrastructure-components.yaml for the provider

@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 )
 
@@ -69,7 +69,7 @@ func hostRBACObjects(byoHostName string, bkcUID types.UID) (*rbacv1.Role, *rbacv
 func registeredHostRBAC(byoHostName string, bkcUID types.UID) (*rbacv1.Role, *rbacv1.RoleBinding) {
 	role, binding := hostRBACObjects(byoHostName, bkcUID)
 	byoHostOwner := metav1.OwnerReference{
-		APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+		APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 		Kind:       "ByoHost",
 		Name:       byoHostName,
 		UID:        types.UID("uid-host-" + byoHostName),

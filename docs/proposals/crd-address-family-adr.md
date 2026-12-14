@@ -12,9 +12,9 @@ place addressing information crosses a CRD boundary today uses a plain, family-a
 string slice:
 
 - `ByoCluster.Spec.ControlPlaneEndpoint` is an `APIEndpoint{Host string, Port int32}`
-  ([byocluster_types.go:44-49](../../apis/infrastructure/v1beta1/byocluster_types.go)) — `Host` can
+  ([byocluster_types.go:44-49](../../apis/infrastructure/v1beta2/byocluster_types.go)) — `Host` can
   hold a hostname, an IPv4 literal, or an IPv6 literal interchangeably.
-- `ByoHost.EndPointIPAnnotation` ([byohost_types.go:16-17](../../apis/infrastructure/v1beta1/byohost_types.go))
+- `ByoHost.EndPointIPAnnotation` ([byohost_types.go:16-17](../../apis/infrastructure/v1beta2/byohost_types.go))
   stores the control-plane endpoint IP as an annotation value (a string), set from
   `Cluster.Spec.ControlPlaneEndpoint.Host` in
   [byomachine_controller.go:608](../../controllers/infrastructure/byomachine_controller.go) and
@@ -23,7 +23,7 @@ string slice:
   [host_reconciler_linux.go](../../agent/reconciler/host_reconciler_linux.go)) to clean up a
   leftover VIP.
 - `ByoMachine.Status.Network[].IPAddrs` is `[]string`
-  ([byomachine_types.go:38-40](../../apis/infrastructure/v1beta1/byomachine_types.go)), mirroring
+  ([byomachine_types.go:38-40](../../apis/infrastructure/v1beta2/byomachine_types.go)), mirroring
   the shape of `ByoHost.Status.Network` that the agent populates.
 
 This was checked deliberately, not assumed, while auditing the two related runtime gaps this
@@ -105,9 +105,9 @@ control-plane VIP.
 
 ## References
 
-- `apis/infrastructure/v1beta1/byocluster_types.go` — `APIEndpoint`
-- `apis/infrastructure/v1beta1/byohost_types.go` — `EndPointIPAnnotation`
-- `apis/infrastructure/v1beta1/byomachine_types.go` — `NetworkStatus.IPAddrs`
+- `apis/infrastructure/v1beta2/byocluster_types.go` — `APIEndpoint`
+- `apis/infrastructure/v1beta2/byohost_types.go` — `EndPointIPAnnotation`
+- `apis/infrastructure/v1beta2/byomachine_types.go` — `NetworkStatus.IPAddrs`
 - `controllers/infrastructure/byomachine_controller.go:608` — annotation write site
 - `agent/reconciler/host_reconciler.go:554-561`, `agent/reconciler/host_reconciler_linux.go` —
   `deleteEndpointIP`/`deleteIP`

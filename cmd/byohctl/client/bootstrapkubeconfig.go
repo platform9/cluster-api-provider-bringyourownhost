@@ -16,12 +16,12 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 )
 
 const (
 	// bootstrapKubeconfigAPIVersion is the API group and version of BootstrapKubeconfig.
-	bootstrapKubeconfigAPIVersion = "infrastructure.cluster.x-k8s.io/v1beta1"
+	bootstrapKubeconfigAPIVersion = "infrastructure.cluster.x-k8s.io/v1beta2"
 	// credentialKubeconfigKey is the data key of the credential Secret that holds the kubeconfig.
 	credentialKubeconfigKey = "kubeconfig"
 )

@@ -29,7 +29,7 @@ spec:
     - jsonPath: .status.total
       name: Total
       type: string
-    name: v1beta1
+    name: v1beta2
     schema:
       openAPIV3Schema:
         description: |-

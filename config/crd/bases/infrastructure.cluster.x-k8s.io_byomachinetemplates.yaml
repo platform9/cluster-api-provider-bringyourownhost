@@ -14,7 +14,7 @@ spec:
     singular: byomachinetemplate
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoMachineTemplate is the Schema for the byomachinetemplates API

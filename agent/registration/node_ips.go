@@ -9,7 +9,7 @@ import (
 	"net"
 	"strings"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 )
 
 // errNodeIPsNotSet is returned for a HostInfo that never went through

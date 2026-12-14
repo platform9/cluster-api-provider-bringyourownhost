@@ -41,14 +41,14 @@ revision note below).
   ([agent-version-reporting-adr.md](agent-version-reporting-adr.md)) now also reports it to the
   management cluster every heartbeat tick (`agent/reconciler/host_reconciler.go:111`) — that half
   of the gap is closed; this ADR is about the other half, driving and staging the upgrade itself.
-- `ByoHostSpec` (`apis/infrastructure/v1beta1/byohost_types.go:37-53`) has only `BootstrapSecret`,
+- `ByoHostSpec` (`apis/infrastructure/v1beta2/byohost_types.go:37-53`) has only `BootstrapSecret`,
   `InstallationSecret`, `UninstallationSecret` — nothing that lets the management cluster tell a
   host to change its agent version.
 - No controller anywhere compares a desired vs. observed agent version.
 - The repo already produces the agent as **both** package formats — `build-host-agent-deb` and
   `build-host-agent-rpm` (`Makefile:428-480`), with separate `debsrc`/`rpmbuild` source trees. Any
   upgrade mechanism that only handles one of the two silently strands hosts running the other.
-- `ByoHost.Status.HostDetails` (`HostInfo`, `apis/infrastructure/v1beta1/byohost_types.go:55-64`)
+- `ByoHost.Status.HostDetails` (`HostInfo`, `apis/infrastructure/v1beta2/byohost_types.go:55-64`)
   already carries `OSName`, `OSImage`, and `Architecture` — the last set by the agent itself via
   `runtime.GOARCH` at registration (`agent/registration/host_registrar.go:149`). These live only
   in `Status` today, not on `.Labels`, so they are visible (e.g. via the existing `Arch`
@@ -74,7 +74,7 @@ signal.** The agent writes `Status.LastHeartbeatTime` from its own reconcile loo
 than `HeartbeatInterval` (`agent/reconciler/host_reconciler.go:41,103-109`). The management-cluster
 `ByoHostReconciler` compares that timestamp against `HeartbeatTimeoutPeriod`
 (`controllers/infrastructure/byohost_controller.go:31,94,103-108`) and sets the `AgentConnected`
-condition (`apis/infrastructure/v1beta1/condition_consts.go:84-96`) accordingly. Between that and
+condition (`apis/infrastructure/v1beta2/condition_consts.go:84-96`) accordingly. Between that and
 `Status.AgentVersion`, a rollout controller has everything it needs — no new liveness plumbing.
 
 **The agent already runs under a process supervisor that restarts on crash, with a hard limit, not
@@ -223,7 +223,7 @@ controller already has in hand — no separate list to keep in sync. `ByoHostAge
 longer has an `InFlightHosts` field at all.
 
 Two new labels, mirroring the existing `AttachedByoMachineLabel` domain and pattern
-(`byoh.infrastructure.cluster.x-k8s.io/...`, `apis/infrastructure/v1beta1/byohost_types.go:21`,
+(`byoh.infrastructure.cluster.x-k8s.io/...`, `apis/infrastructure/v1beta2/byohost_types.go:21`,
 applied by controller code the same way `clusterv1.ClusterNameLabel` already is,
 `controllers/infrastructure/byomachine_controller.go:588`):
 
@@ -588,18 +588,18 @@ original draft — a trivially small `.deb` (and, if the fleet mix is real rathe
 
 | Claim | Location |
 |---|---|
-| No spec-side field to tell a host to upgrade today | `apis/infrastructure/v1beta1/byohost_types.go:37-53` |
+| No spec-side field to tell a host to upgrade today | `apis/infrastructure/v1beta2/byohost_types.go:37-53` |
 | Agent builds both `.deb` and `.rpm` today | `Makefile:428-480` |
-| `HostInfo` (`OSName`/`OSImage`/`Architecture`) lives only in `Status`, not `.Labels` | `apis/infrastructure/v1beta1/byohost_types.go:55-64,121`; `agent/registration/host_registrar.go:149` |
-| Existing label-mirroring pattern this design's new labels follow | `apis/infrastructure/v1beta1/byohost_types.go:21`; `controllers/infrastructure/byomachine_controller.go:588` |
+| `HostInfo` (`OSName`/`OSImage`/`Architecture`) lives only in `Status`, not `.Labels` | `apis/infrastructure/v1beta2/byohost_types.go:55-64,121`; `agent/registration/host_registrar.go:149` |
+| Existing label-mirroring pattern this design's new labels follow | `apis/infrastructure/v1beta2/byohost_types.go:21`; `controllers/infrastructure/byomachine_controller.go:588` |
 | Heartbeat write cadence (agent side) | `agent/reconciler/host_reconciler.go:41,103-109` |
-| `AgentConnected` computed from `LastHeartbeatTime` vs. `HeartbeatTimeoutPeriod` (management side) | `controllers/infrastructure/byohost_controller.go:31,94,103-108`; `apis/infrastructure/v1beta1/condition_consts.go:84-96` |
+| `AgentConnected` computed from `LastHeartbeatTime` vs. `HeartbeatTimeoutPeriod` (management side) | `controllers/infrastructure/byohost_controller.go:31,94,103-108`; `apis/infrastructure/v1beta2/condition_consts.go:84-96` |
 | Agent runs under a process supervisor (systemd, in this repo's reference implementation) with `Restart=always`, a fixed restart delay, and a tight burst limit — no exponential backoff; exact burst/interval values are a deployment tunable, not cited as an architectural constant | current reference implementation's agent unit file (not cited by path — see revision note, this ADR treats the mechanism as general systemd `Restart=`/`StartLimitBurst` behavior, not this repo's specific tuning) |
 | Kubelet is its own package, started via a one-shot script the agent runs to completion and exits — never parented or supervised by the agent process | `installer/internal/algo/ubuntu-templates/install.sh.tmpl:50`; `agent/cloudinit/cmd_runner.go:24` |
 | Existing opaque-script hand-off pattern this design's *agent-side execution shape* reuses (not its content model) | `agent/reconciler/host_reconciler.go:142-146,181-214` |
 | Existing `imgpkg`-pull-then-package-manager-install precedent (used twice already: onboarding and k8s-component install) | `cmd/byohctl/service/agent.go:192-240`; `installer/internal/algo/ubuntu-templates/install.sh.tmpl:9-29` |
 | Strict-semver validation precedent this ADR's `TargetVersion` pattern reuses | `hack/version.sh:55` |
-| `ByoHost`/`ByoCluster` are namespace-scoped today | `apis/infrastructure/v1beta1/byohost_types.go:117`; `apis/infrastructure/v1beta1/byocluster_types.go:53` |
+| `ByoHost`/`ByoCluster` are namespace-scoped today | `apis/infrastructure/v1beta2/byohost_types.go:117`; `apis/infrastructure/v1beta2/byocluster_types.go:53` |
 | Existing docker-backed e2e host harness this plan's tests build on | `test/e2e/docker_helper.go`; `test/e2e/cluster_upgrade_test.go:65-103` |
 
 ---

@@ -16,7 +16,7 @@ spec:
     singular: k8sinstallerconfigtemplate
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: K8sInstallerConfigTemplate is the Schema for the k8sinstallerconfigtemplates API

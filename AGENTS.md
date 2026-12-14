@@ -73,7 +73,7 @@ against the wrong files) that look like real regressions rather than faster feed
 # Full suites
 make controller-test   # ./controllers/infrastructure/
 make agent-test        # ./agent/...
-make webhook-test      # ./apis/infrastructure/v1beta1
+make webhook-test      # ./apis/infrastructure/v1beta2
 make test-e2e-linux-vm GINKGO_FOCUS="test description"   # e2e, scoped to one spec (macOS-safe)
 ```
 
@@ -104,7 +104,7 @@ The project produces three binaries from one Go module:
 - **Host Agent** (`agent/main.go`) — runs as a daemon on each BYO host; registers the host with the management cluster and drives Kubernetes installation.
 - **byohctl** (`cmd/byohctl/`) — operator-facing CLI for onboarding, deauthorizing, and decommissioning a host (`cmd/byohctl/cmd/{onboard,deauthorise,decommission}.go`). Has its own `cmd/byohctl/Makefile`; tests run via `make cmd-test`.
 
-### Custom Resources (`apis/infrastructure/v1beta1/`)
+### Custom Resources (`apis/infrastructure/v1beta2/`)
 
 | Resource | Purpose |
 |---|---|
@@ -164,7 +164,7 @@ make manifests  # updates config/crd/bases/ and config/rbac/
 
 Markers in type files (e.g. `// +kubebuilder:object:root=true`) drive controller-gen; don't edit generated files by hand.
 
-The CRDs and deepcopy files are not the only generated files. The e2e cluster templates (`make cluster-templates-v1beta1 cluster-templates-e2e`) and the helm chart templates (`make helm`) are generated too, and CI fails a PR whose generated files differ from the commit.
+The CRDs and deepcopy files are not the only generated files. The e2e cluster templates (`make cluster-templates-v1beta2 cluster-templates-e2e`) and the helm chart templates (`make helm`) are generated too, and CI fails a PR whose generated files differ from the commit.
 
 After changing anything under `apis/`, `config/`, `charts/` or `test/e2e/data/`, regenerate with the targets above and commit the result. Before every push, run:
 ```bash

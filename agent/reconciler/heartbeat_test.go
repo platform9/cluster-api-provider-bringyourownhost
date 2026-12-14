@@ -10,7 +10,7 @@ import (
 
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/cloudinit/cloudinitfakes"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/reconciler"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

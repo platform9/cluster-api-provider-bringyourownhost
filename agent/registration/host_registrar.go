@@ -17,7 +17,7 @@ import (
 
 	"github.com/jackpal/gateway"
 	pkgerrors "github.com/pkg/errors"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -73,7 +73,7 @@ func (hr *HostRegistrar) Register(ctx context.Context, byoHostName, namespace st
 		byoHost = &infrastructurev1beta1.ByoHost{
 			TypeMeta: metav1.TypeMeta{
 				Kind:       "ByoHost",
-				APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+				APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 			},
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      byoHostName,

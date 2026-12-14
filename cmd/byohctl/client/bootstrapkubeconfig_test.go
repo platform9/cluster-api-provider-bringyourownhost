@@ -20,7 +20,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 )
 
 const (
@@ -31,7 +31,7 @@ const (
 
 	proxyRoot = "/oidc-proxy/test-domain-test-tenant/region/"
 
-	bkcCollection = "/apis/infrastructure.cluster.x-k8s.io/v1beta1/namespaces/" + testRealNamespace + "/bootstrapkubeconfigs"
+	bkcCollection = "/apis/infrastructure.cluster.x-k8s.io/v1beta2/namespaces/" + testRealNamespace + "/bootstrapkubeconfigs"
 )
 
 // proxyReply is the canned response of the fake oidc-proxy for one request path.
@@ -186,7 +186,7 @@ func TestCreateBootstrapKubeconfig(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(post.body), &got))
 		want := infrastructurev1beta1.BootstrapKubeconfig{
 			TypeMeta: metav1.TypeMeta{
-				APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+				APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 				Kind:       "BootstrapKubeconfig",
 			},
 			ObjectMeta: metav1.ObjectMeta{

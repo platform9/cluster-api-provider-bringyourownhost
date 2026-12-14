@@ -10,7 +10,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
 	"k8s.io/apimachinery/pkg/types"

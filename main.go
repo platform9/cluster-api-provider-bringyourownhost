@@ -33,7 +33,7 @@ import (
 
 	byohcontrollers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 
 	//+kubebuilder:scaffold:imports
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -252,12 +252,12 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 		return fmt.Errorf("create K8sInstallerConfig controller: %w", err)
 	}
 
-	mgr.GetWebhookServer().Register("/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostValidator{
+	mgr.GetWebhookServer().Register("/validate-infrastructure-cluster-x-k8s-io-v1beta2-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostValidator{
 		Client:  mgr.GetClient(),
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
 	}})
 
-	mgr.GetWebhookServer().Register("/mutate-infrastructure-cluster-x-k8s-io-v1beta1-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostIdentityStamper{
+	mgr.GetWebhookServer().Register("/mutate-infrastructure-cluster-x-k8s-io-v1beta2-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostIdentityStamper{
 		Decoder: admission.NewDecoder(mgr.GetScheme()),
 	}})
 

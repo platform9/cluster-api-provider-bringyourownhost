@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	testK8sInstallerConfigAPIVersion = "infrastructure.cluster.x-k8s.io/v1beta1"
+	testK8sInstallerConfigAPIVersion = "infrastructure.cluster.x-k8s.io/v1beta2"
 	testK8sInstallerConfigKind       = "K8sInstallerConfig"
 	testSecretKind                   = "Secret"
 	testSecretNameField              = "name"

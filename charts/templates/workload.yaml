@@ -7,7 +7,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
     clusterctl.cluster.x-k8s.io/move: ""
   name: byohosts.infrastructure.cluster.x-k8s.io
 spec:
@@ -41,7 +41,7 @@ spec:
         - jsonPath: .status.hostinfo.architecture
           name: Arch
           type: string
-      name: v1beta1
+      name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoHost is the Schema for the byohosts API
@@ -449,7 +449,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: byohostagentupgrades.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -475,7 +475,7 @@ spec:
         - jsonPath: .status.total
           name: Total
           type: string
-      name: v1beta1
+      name: v1beta2
       schema:
         openAPIV3Schema:
           description: |-
@@ -692,7 +692,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: byomachines.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -705,7 +705,7 @@ spec:
     singular: byomachine
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoMachine is the Schema for the byomachines API
@@ -919,7 +919,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: byomachinetemplates.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -930,7 +930,7 @@ spec:
     singular: byomachinetemplate
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoMachineTemplate is the Schema for the byomachinetemplates API
@@ -1076,7 +1076,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: byoclusters.infrastructure.cluster.x-k8s.io
 spec:
   conversion:
@@ -1107,7 +1107,7 @@ spec:
         - jsonPath: .metadata.creationTimestamp
           name: AGE
           type: date
-      name: v1beta1
+      name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoCluster is the Schema for the byoclusters API
@@ -1253,7 +1253,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: bootstrapkubeconfigs.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -1264,7 +1264,7 @@ spec:
     singular: bootstrapkubeconfig
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: BootstrapKubeconfig is the Schema for the bootstrapkubeconfigs API
@@ -1404,7 +1404,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: k8sinstallerconfigs.infrastructure.cluster.x-k8s.io
 spec:
   group: infrastructure.cluster.x-k8s.io
@@ -1415,7 +1415,7 @@ spec:
     singular: k8sinstallerconfig
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: K8sInstallerConfig is the Schema for the k8sinstallerconfigs API
@@ -1557,7 +1557,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
   name: byoclustertemplates.infrastructure.cluster.x-k8s.io
 spec:
   conversion:
@@ -1587,7 +1587,7 @@ spec:
           jsonPath: .metadata.creationTimestamp
           name: Age
           type: date
-      name: v1beta1
+      name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoClusterTemplate is the Schema for the byoclustertemplates API.
@@ -1680,7 +1680,7 @@ metadata:
     controller-gen.kubebuilder.io/version: v0.21.0
   labels:
     cluster.x-k8s.io/provider: infrastructure-byoh
-    cluster.x-k8s.io/v1beta1: v1beta1
+    cluster.x-k8s.io/v1beta1: v1beta2
     clusterctl.cluster.x-k8s.io/move: ""
   name: k8sinstallerconfigtemplates.infrastructure.cluster.x-k8s.io
 spec:
@@ -1692,7 +1692,7 @@ spec:
     singular: k8sinstallerconfigtemplate
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: K8sInstallerConfigTemplate is the Schema for the k8sinstallerconfigtemplates API
@@ -1973,14 +1973,14 @@ webhooks:
       service:
         name: byoh-webhook-service
         namespace: '{{ .Release.Namespace }}'
-        path: /validate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig
+        path: /validate-infrastructure-cluster-x-k8s-io-v1beta2-bootstrapkubeconfig
     failurePolicy: Fail
     name: vbootstrapkubeconfig.kb.io
     rules:
       - apiGroups:
           - infrastructure.cluster.x-k8s.io
         apiVersions:
-          - v1beta1
+          - v1beta2
         operations:
           - CREATE
           - UPDATE
@@ -1995,14 +1995,14 @@ webhooks:
       service:
         name: byoh-webhook-service
         namespace: '{{ .Release.Namespace }}'
-        path: /validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost
+        path: /validate-infrastructure-cluster-x-k8s-io-v1beta2-byohost
     failurePolicy: Fail
     name: vbyohost.kb.io
     rules:
       - apiGroups:
           - infrastructure.cluster.x-k8s.io
         apiVersions:
-          - v1beta1
+          - v1beta2
         operations:
           - CREATE
           - UPDATE
@@ -2027,14 +2027,14 @@ webhooks:
       service:
         name: byoh-webhook-service
         namespace: '{{ .Release.Namespace }}'
-        path: /mutate-infrastructure-cluster-x-k8s-io-v1beta1-bootstrapkubeconfig
+        path: /mutate-infrastructure-cluster-x-k8s-io-v1beta2-bootstrapkubeconfig
     failurePolicy: Fail
     name: mbootstrapkubeconfig.kb.io
     rules:
       - apiGroups:
           - infrastructure.cluster.x-k8s.io
         apiVersions:
-          - v1beta1
+          - v1beta2
         operations:
           - CREATE
         resources:
@@ -2046,14 +2046,14 @@ webhooks:
       service:
         name: byoh-webhook-service
         namespace: '{{ .Release.Namespace }}'
-        path: /mutate-infrastructure-cluster-x-k8s-io-v1beta1-byohost
+        path: /mutate-infrastructure-cluster-x-k8s-io-v1beta2-byohost
     failurePolicy: Fail
     name: mbyohost.kb.io
     rules:
       - apiGroups:
           - infrastructure.cluster.x-k8s.io
         apiVersions:
-          - v1beta1
+          - v1beta2
         operations:
           - CREATE
         resources:

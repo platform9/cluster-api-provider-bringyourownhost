@@ -21,7 +21,7 @@ job is limited to pulling one OCI-packaged artifact and handing it to `dpkg`/`rp
 ## How a single host upgrades
 
 A single optional `desiredAgent` field on `ByoHostSpec` drives a host's own upgrade
-(`apis/infrastructure/v1beta1/byohost_types.go`) — nil means no managed upgrade is in progress:
+(`apis/infrastructure/v1beta2/byohost_types.go`) — nil means no managed upgrade is in progress:
 
 | Field | Meaning |
 |---|---|
@@ -83,7 +83,7 @@ no separate tenant/cohort concept. Use `spec.selector` to narrow further within 
 `cluster.x-k8s.io/cluster-name` for one `ByoCluster`'s hosts).
 
 ```yaml
-apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
 kind: ByoHostAgentUpgrade
 metadata:
   name: agent-upgrade-v1-2-0

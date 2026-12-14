@@ -14,7 +14,7 @@ import (
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
 	eventutils "github.com/platform9/cluster-api-provider-bringyourownhost/test/utils/events"
@@ -455,7 +455,7 @@ var _ = Describe("Controllers/ByomachineController", func() {
 							Kind:       k8sInstallerConfigTemplateKind,
 							Namespace:  defaultNamespace,
 							Name:       defaultK8sInstallerConfigTemplateName,
-							APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+							APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 						}
 						Expect(ph.Patch(ctx, byoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
 
@@ -875,7 +875,7 @@ var _ = Describe("Controllers/ByomachineController", func() {
 					Kind:       k8sInstallerConfigTemplateKind,
 					Namespace:  defaultNamespace,
 					Name:       defaultK8sInstallerConfigTemplateName,
-					APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+					APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 				}
 				Expect(ph.Patch(ctx, byoMachine, patch.WithStatusObservedGeneration{})).Should(Succeed())
 				WaitForObjectToBeUpdatedInCache(ctx, byoMachine, func(object client.Object) bool {

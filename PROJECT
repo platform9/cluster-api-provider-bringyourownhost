@@ -11,16 +11,16 @@ resources:
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: ByoMachine
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
 - api:
     crdVersion: v1
     namespaced: true
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: ByoHost
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
   webhooks:
     validation: true
     webhookVersion: v1
@@ -30,8 +30,8 @@ resources:
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: ByoCluster
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
   webhooks:
     defaulting: true
     validation: true
@@ -42,8 +42,8 @@ resources:
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: ByoMachineTemplate
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
 - api:
     crdVersion: v1
     namespaced: true
@@ -51,16 +51,16 @@ resources:
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: K8sInstallerConfig
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
 - api:
     crdVersion: v1
     namespaced: true
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: K8sInstallerConfigTemplate
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
 - api:
     crdVersion: v1
     namespaced: true
@@ -68,8 +68,8 @@ resources:
   domain: cluster.x-k8s.io
   group: infrastructure
   kind: BootstrapKubeconfig
-  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1
-  version: v1beta1
+  path: github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2
+  version: v1beta2
   webhooks:
     validation: true
     webhookVersion: v1

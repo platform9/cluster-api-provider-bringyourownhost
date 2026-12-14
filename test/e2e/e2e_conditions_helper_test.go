@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	. "github.com/onsi/gomega"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/hostname"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"

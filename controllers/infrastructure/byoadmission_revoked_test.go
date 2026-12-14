@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
@@ -253,7 +253,7 @@ func TestByoAdmissionReconciler_Reconcile_revokedAfterClaim(t *testing.T) {
 	err = r.Client.Get(t.Context(), bkcKey, got)
 	require.NoError(t, err)
 	wantStatus := infrastructurev1beta1.BootstrapKubeconfigStatus{
-		TokenID:            revokedTokenID,
+		TokenID: revokedTokenID,
 		CSR: infrastructurev1beta1.CSRStatus{
 			Approval:   infrastructurev1beta1.CSRNotApproved,
 			Name:       csr.Name,

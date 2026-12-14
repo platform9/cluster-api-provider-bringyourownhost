@@ -16,7 +16,7 @@ spec:
     singular: byomachine
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: ByoMachine is the Schema for the byomachines API

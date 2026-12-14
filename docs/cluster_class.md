@@ -25,11 +25,11 @@ spec:
     machineInfrastructure:
       ref:
         kind: ByoMachineTemplate
-        apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
         name: quickstart-control-plane-machine
   infrastructure:
     ref:
-      apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+      apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
       kind: ByoClusterTemplate
       name: quickstart-cluster
   workers:
@@ -43,7 +43,7 @@ spec:
               name: quickstart-worker-bootstrap-template
           infrastructure:
             ref:
-              apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+              apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
               kind: ByoMachineTemplate
               name: quickstart-worker-machinetemplate
   variables:
@@ -69,7 +69,7 @@ spec:
       description: "Sets the bundleLookupBaseRegistry used for the BYOCluster."
       definitions:
         - selector:
-            apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+            apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
             kind: ByoClusterTemplate
             matchResources:
               infrastructureCluster: true
@@ -82,7 +82,7 @@ spec:
       description: "Sets control plane endpoint"
       definitions:
         - selector:
-            apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+            apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
             kind: ByoClusterTemplate
             matchResources:
               infrastructureCluster: true

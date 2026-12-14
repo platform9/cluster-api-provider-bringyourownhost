@@ -107,7 +107,7 @@ rehomed. Don't move a namespace that has any.
    ByoHost already holds that identity.
 
    ```yaml
-   apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+   apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
    kind: BootstrapKubeconfig
    metadata:
      name: rehome-w1

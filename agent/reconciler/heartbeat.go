@@ -11,7 +11,7 @@ import (
 
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/registration"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/agent/version"
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"

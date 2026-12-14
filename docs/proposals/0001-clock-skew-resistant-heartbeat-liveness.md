@@ -9,7 +9,7 @@ Tracks [KAAP-2289](https://platform9.atlassian.net/browse/KAAP-2289).
 ## Context
 
 The management cluster considers a `ByoHost` connected via `AgentConnected`
-([condition_consts.go:84](../../apis/infrastructure/v1beta1/condition_consts.go)),
+([condition_consts.go:84](../../apis/infrastructure/v1beta2/condition_consts.go)),
 computed in `ByoHostReconciler.reconcileHeartbeat`
 ([byohost_controller.go:97](../../controllers/infrastructure/byohost_controller.go)) as:
 
@@ -197,4 +197,4 @@ set an explicit, stable `rest.Config.UserAgent` for this purpose.
   check in byohctl"
 - `agent/reconciler/host_reconciler.go:102-109`
 - `controllers/infrastructure/byohost_controller.go:97-121`
-- `apis/infrastructure/v1beta1/condition_consts.go:84-93`
+- `apis/infrastructure/v1beta2/condition_consts.go:84-93`

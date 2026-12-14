@@ -36,7 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
+	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta2"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 	controllers "github.com/platform9/cluster-api-provider-bringyourownhost/controllers/infrastructure"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/test/builder"
@@ -1578,7 +1578,7 @@ func wantHostRoleBinding() *rbacv1.RoleBinding {
 
 func wantBootstrapKubeconfigOwner() metav1.OwnerReference {
 	return metav1.OwnerReference{
-		APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+		APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 		Kind:       "BootstrapKubeconfig",
 		Name:       "worker-1-a1b2c",
 	}
@@ -1841,7 +1841,7 @@ func TestAdmissionHostRBAC_ReissueKeepsRoleAfterBootstrapKubeconfigDelete(t *tes
 
 	wantOwners := []metav1.OwnerReference{
 		{
-			APIVersion: "infrastructure.cluster.x-k8s.io/v1beta1",
+			APIVersion: "infrastructure.cluster.x-k8s.io/v1beta2",
 			Kind:       "ByoHost",
 			Name:       byoHostName,
 			UID:        byoHost.UID,

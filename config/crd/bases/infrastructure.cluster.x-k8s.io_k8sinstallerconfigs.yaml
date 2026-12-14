@@ -14,7 +14,7 @@ spec:
     singular: k8sinstallerconfig
   scope: Namespaced
   versions:
-    - name: v1beta1
+    - name: v1beta2
       schema:
         openAPIV3Schema:
           description: K8sInstallerConfig is the Schema for the k8sinstallerconfigs API

@@ -65,7 +65,7 @@ func (s *certTestServer) handle(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, r.Method+" "+r.URL.Path)
 
 	nsPath := certTestProxyRoot + "api/v1/namespaces/" + certTestNamespace + "/"
-	bkcPath := certTestProxyRoot + "apis/infrastructure.cluster.x-k8s.io/v1beta1/namespaces/" + certTestNamespace + "/bootstrapkubeconfigs"
+	bkcPath := certTestProxyRoot + "apis/infrastructure.cluster.x-k8s.io/v1beta2/namespaces/" + certTestNamespace + "/bootstrapkubeconfigs"
 	switch {
 	case r.URL.Path == "/dex/token":
 		if s.dexStatus != 0 {
