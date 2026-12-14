@@ -56,6 +56,21 @@ type ByoClusterStatus struct {
 
 	// FailureDomains is a list of failure domain objects synced from the infrastructure provider.
 	FailureDomains clusterv1beta1.FailureDomains `json:"failureDomains,omitempty"`
+
+	// V1Beta2 groups the status fields that Cluster API reads under the v1beta2 contract.
+	// +optional
+	V1Beta2 *ByoClusterV1Beta2Status `json:"v1beta2,omitempty"`
+}
+
+// ByoClusterV1Beta2Status groups the status fields that Cluster API reads under the v1beta2 contract.
+type ByoClusterV1Beta2Status struct {
+	// Conditions represents the observations of a ByoCluster's current state.
+	// Known condition types are Ready and Paused.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 // APIEndpoint represents a reachable Kubernetes API endpoint.
@@ -82,14 +97,30 @@ type ByoCluster struct {
 	Status ByoClusterStatus `json:"status,omitempty"`
 }
 
-// GetConditions gets the condition for the ByoCluster status
+// GetV1Beta1Conditions gets the condition for the ByoCluster status
 func (byoCluster *ByoCluster) GetV1Beta1Conditions() clusterv1.Conditions {
 	return byoCluster.Status.Conditions
 }
 
-// SetConditions sets the conditions for the ByoCluster status
+// SetV1Beta1Conditions sets the conditions for the ByoCluster status
 func (byoCluster *ByoCluster) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
 	byoCluster.Status.Conditions = conditions
+}
+
+// GetConditions returns the v1beta2 conditions of the ByoCluster.
+func (byoCluster *ByoCluster) GetConditions() []metav1.Condition {
+	if byoCluster.Status.V1Beta2 == nil {
+		return nil
+	}
+	return byoCluster.Status.V1Beta2.Conditions
+}
+
+// SetConditions sets the v1beta2 conditions of the ByoCluster.
+func (byoCluster *ByoCluster) SetConditions(conditions []metav1.Condition) {
+	if byoCluster.Status.V1Beta2 == nil {
+		byoCluster.Status.V1Beta2 = &ByoClusterV1Beta2Status{}
+	}
+	byoCluster.Status.V1Beta2.Conditions = conditions
 }
 
 //+kubebuilder:object:root=true

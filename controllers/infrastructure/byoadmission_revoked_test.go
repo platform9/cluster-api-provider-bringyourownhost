@@ -253,7 +253,7 @@ func TestByoAdmissionReconciler_Reconcile_revokedAfterClaim(t *testing.T) {
 	err = r.Client.Get(t.Context(), bkcKey, got)
 	require.NoError(t, err)
 	wantStatus := infrastructurev1beta1.BootstrapKubeconfigStatus{
-		TokenID:            revokedTokenID,
+		TokenID: revokedTokenID,
 		CSR: infrastructurev1beta1.CSRStatus{
 			Approval:   infrastructurev1beta1.CSRNotApproved,
 			Name:       csr.Name,
