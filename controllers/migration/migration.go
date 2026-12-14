@@ -27,7 +27,7 @@ import (
 // listPageSize bounds how many objects one list call returns.
 const listPageSize = 100
 
-// Kinds that cleanStatus or the tests refer to by name.
+// Kinds that cleanLegacyFields or the tests refer to by name.
 const (
 	kindByoCluster         = "ByoCluster"
 	kindByoClusterTemplate = "ByoClusterTemplate"
@@ -129,13 +129,13 @@ func (m *Migrator) migrateCRD(ctx context.Context, crd CRD) error {
 	return nil
 }
 
-// migrateObject writes obj back with its legacy status fields removed. The
+// migrateObject writes obj back with its legacy fields removed. The
 // write re-encodes the object at the storage version even when nothing
 // changed. An object deleted since it was listed is skipped.
 func (m *Migrator) migrateObject(ctx context.Context, crd CRD, obj *unstructured.Unstructured) error {
 	key := client.ObjectKeyFromObject(obj)
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		cleanStatus(obj)
+		cleanLegacyFields(obj)
 		var err error
 		if crd.HasStatus {
 			err = m.Client.Status().Update(ctx, obj)
@@ -164,19 +164,31 @@ func (m *Migrator) migrateObject(ctx context.Context, crd CRD, obj *unstructured
 	return nil
 }
 
-// cleanStatus removes status fields that the v1beta2 schema rejects or no
+// cleanLegacyFields removes fields that the v1beta2 schema rejects or no
 // longer has, and reports whether it changed obj.
 //
 // Legacy conditions have no reason, so conditions without one are dropped;
 // conditions a controller has already written in the v1beta2 format are
 // kept. A kept condition gets the empty message v1beta2 requires.
-func cleanStatus(obj *unstructured.Unstructured) bool {
-	status, ok := obj.Object["status"].(map[string]any)
-	if !ok {
-		return false
+func cleanLegacyFields(obj *unstructured.Unstructured) bool {
+	changed := false
+
+	// v1beta2 requires a ByoClusterTemplate's template metadata to have at
+	// least one property, and typed v1beta1 clients wrote an unset one as {}.
+	if obj.GetKind() == kindByoClusterTemplate {
+		spec, _ := obj.Object["spec"].(map[string]any)
+		template, _ := spec["template"].(map[string]any)
+		if metadata, ok := template["metadata"].(map[string]any); ok && len(metadata) == 0 {
+			delete(template, "metadata")
+			changed = true
+		}
 	}
 
-	changed := false
+	status, ok := obj.Object["status"].(map[string]any)
+	if !ok {
+		return changed
+	}
+
 	if conditions, ok := status["conditions"].([]any); ok {
 		kept := make([]any, 0, len(conditions))
 		for _, c := range conditions {

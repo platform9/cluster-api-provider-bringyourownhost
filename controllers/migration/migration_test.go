@@ -47,7 +47,7 @@ const (
 	waitTick     = 200 * time.Millisecond
 )
 
-func TestCleanStatus_DropsLegacyFields(t *testing.T) {
+func TestCleanLegacyFields_DropsLegacyFields(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": kindByoCluster,
 		"status": map[string]any{
@@ -64,13 +64,13 @@ func TestCleanStatus_DropsLegacyFields(t *testing.T) {
 		},
 	}}
 
-	changed := cleanStatus(obj)
+	changed := cleanLegacyFields(obj)
 
 	assert.True(t, changed)
 	assert.Equal(t, map[string]any{}, obj.Object["status"])
 }
 
-func TestCleanStatus_KeepsConditionsWithReason(t *testing.T) {
+func TestCleanLegacyFields_KeepsConditionsWithReason(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": kindByoHost,
 		"status": map[string]any{
@@ -91,7 +91,7 @@ func TestCleanStatus_KeepsConditionsWithReason(t *testing.T) {
 		},
 	}}
 
-	changed := cleanStatus(obj)
+	changed := cleanLegacyFields(obj)
 
 	assert.True(t, changed)
 	want := []any{
@@ -105,7 +105,7 @@ func TestCleanStatus_KeepsConditionsWithReason(t *testing.T) {
 	assert.Equal(t, want, obj.Object["status"].(map[string]any)["conditions"])
 }
 
-func TestCleanStatus_AddsMissingMessage(t *testing.T) {
+func TestCleanLegacyFields_AddsMissingMessage(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": kindByoMachine,
 		"status": map[string]any{
@@ -121,7 +121,7 @@ func TestCleanStatus_AddsMissingMessage(t *testing.T) {
 		},
 	}}
 
-	changed := cleanStatus(obj)
+	changed := cleanLegacyFields(obj)
 
 	assert.True(t, changed)
 	want := []any{
@@ -137,7 +137,7 @@ func TestCleanStatus_AddsMissingMessage(t *testing.T) {
 	assert.Equal(t, want, obj.Object["status"].(map[string]any)["conditions"])
 }
 
-func TestCleanStatus_KeepsK8sInstallerConfigReady(t *testing.T) {
+func TestCleanLegacyFields_KeepsK8sInstallerConfigReady(t *testing.T) {
 	obj := &unstructured.Unstructured{Object: map[string]any{
 		"kind": "K8sInstallerConfig",
 		"status": map[string]any{
@@ -145,13 +145,35 @@ func TestCleanStatus_KeepsK8sInstallerConfigReady(t *testing.T) {
 		},
 	}}
 
-	changed := cleanStatus(obj)
+	changed := cleanLegacyFields(obj)
 
 	assert.False(t, changed)
 	assert.Equal(t, map[string]any{"ready": true}, obj.Object["status"])
 }
 
-func TestCleanStatus_NoopOnCleanObject(t *testing.T) {
+func TestCleanLegacyFields_DropsEmptyTemplateMetadata(t *testing.T) {
+	obj := &unstructured.Unstructured{Object: map[string]any{
+		"kind": kindByoClusterTemplate,
+		"spec": map[string]any{
+			"template": map[string]any{
+				"metadata": map[string]any{},
+				"spec":     map[string]any{},
+			},
+		},
+	}}
+
+	changed := cleanLegacyFields(obj)
+
+	assert.True(t, changed)
+	want := map[string]any{
+		"template": map[string]any{
+			"spec": map[string]any{},
+		},
+	}
+	assert.Equal(t, want, obj.Object["spec"])
+}
+
+func TestCleanLegacyFields_NoopOnCleanObject(t *testing.T) {
 	testCases := []struct {
 		name string
 		obj  map[string]any
@@ -160,6 +182,30 @@ func TestCleanStatus_NoopOnCleanObject(t *testing.T) {
 			name: "no status",
 			obj: map[string]any{
 				"kind": kindByoClusterTemplate,
+			},
+		},
+		{
+			name: "template metadata with labels",
+			obj: map[string]any{
+				"kind": kindByoClusterTemplate,
+				"spec": map[string]any{
+					"template": map[string]any{
+						"metadata": map[string]any{
+							"labels": map[string]any{"a": "b"},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "empty template metadata on another kind",
+			obj: map[string]any{
+				"kind": "ByoMachineTemplate",
+				"spec": map[string]any{
+					"template": map[string]any{
+						"metadata": map[string]any{},
+					},
+				},
 			},
 		},
 		{
@@ -188,7 +234,7 @@ func TestCleanStatus_NoopOnCleanObject(t *testing.T) {
 			obj := &unstructured.Unstructured{Object: tc.obj}
 			before := obj.DeepCopy()
 
-			changed := cleanStatus(obj)
+			changed := cleanLegacyFields(obj)
 
 			assert.False(t, changed)
 			assert.Equal(t, before, obj)
@@ -527,6 +573,12 @@ func startLegacyEnv(t *testing.T) *rest.Config {
 		CRDDirectoryPaths:     []string{legacyCRDDir},
 		ErrorIfCRDPathMissing: true,
 	}
+	// Turn off CRD validation ratcheting, which would let the migrator's
+	// writes through with fields the v1beta2 schema rejects. The gate is
+	// locked on from 1.33, so emulate 1.32, the oldest version we run on.
+	env.ControlPlane.GetAPIServer().Configure().
+		Append("emulated-version", "1.32").
+		Append("feature-gates", "CRDValidationRatcheting=false")
 	cfg, err := env.Start()
 	require.NoError(t, err)
 	t.Cleanup(func() {
@@ -769,8 +821,12 @@ func createLegacyObjects(t *testing.T, cfg *rest.Config) {
 	}), map[string]any{
 		"ready": true,
 	})
+	// Typed v1beta1 clients serialize an unset template metadata as {}.
 	err := c.Create(t.Context(), legacy(kindByoClusterTemplate, nsA, "template", map[string]any{
-		"template": map[string]any{"spec": map[string]any{}},
+		"template": map[string]any{
+			"metadata": map[string]any{},
+			"spec":     map[string]any{},
+		},
 	}))
 	require.NoError(t, err)
 }
@@ -828,9 +884,12 @@ func assertObjectsMigrated(t *testing.T, c client.Client) {
 	require.NoError(t, err)
 	assert.True(t, installer.Status.Ready)
 
-	template := &infrav1.ByoClusterTemplate{}
-	err = c.Get(ctx, client.ObjectKey{Namespace: nsA, Name: "template"}, template)
+	template := newObject(kindByoClusterTemplate, nsA, "template")
+	err = c.Get(ctx, client.ObjectKeyFromObject(template), template)
 	require.NoError(t, err)
+	_, found, err := unstructured.NestedFieldNoCopy(template.Object, "spec", "template", "metadata")
+	require.NoError(t, err)
+	assert.False(t, found)
 }
 
 // assertTypedStatusUpdates checks that a controller can write status after
