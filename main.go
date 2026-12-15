@@ -58,6 +58,7 @@ var (
 	customerFQDNLabel            string
 	tenantRevokedAnnotation      string
 	bootstrapAPIServerHostTmpl   string
+	clusterLabelUsers            []string
 	maxCertificateLifetimeSecs   int = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
 )
 
@@ -101,6 +102,10 @@ type controllerOptions struct {
 	// for a BootstrapKubeconfig, with {customerFqdn} standing for the customer
 	// FQDN. It holds a host only: no scheme, no port, no path.
 	bootstrapAPIServerHostTemplate string
+
+	// clusterLabelUsers are the usernames the ByoHost webhook lets change the
+	// cluster labels of a host.
+	clusterLabelUsers []string
 }
 
 // validateBootstrapAPIServerHostTemplate rejects a host template that is not a
@@ -108,6 +113,20 @@ type controllerOptions struct {
 func validateBootstrapAPIServerHostTemplate(template string) error {
 	if strings.ContainsAny(template, "/:") {
 		return fmt.Errorf("bootstrap apiserver host template %q must be a host only, without a scheme, port or path", template)
+	}
+
+	return nil
+}
+
+// parseClusterLabelUsers sets clusterLabelUsers from the value of
+// --cluster-label-users, dropping blank entries.
+func parseClusterLabelUsers(value string) error {
+	clusterLabelUsers = nil
+	for _, user := range strings.Split(value, ",") {
+		user = strings.TrimSpace(user)
+		if user != "" {
+			clusterLabelUsers = append(clusterLabelUsers, user)
+		}
 	}
 
 	return nil
@@ -157,6 +176,9 @@ func setFlags() {
 		"The key of the Namespace annotation that marks a tenant as revoked. The CSR approver denies requests of a revoked tenant: one whose Namespace has the annotation with any value other than \"false\". If the approver cannot read the Namespace, it retries and denies nothing. When the key is empty, the Namespace is not checked.")
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
+	flag.Func("cluster-label-users",
+		"Comma-separated usernames, such as system:serviceaccount:kaapi:barista-controller-manager, that may change the kaapi.pf9.io/cluster-name and kaapi.pf9.io/cluster-name-cp labels of a ByoHost and nothing else on it. Empty by default.",
+		parseClusterLabelUsers)
 	flag.Func("max-certificate-lifetime-seconds",
 		"The longest certificate lifetime in seconds the CSR approver accepts, at least 1. Defaults to one year. Raise it together with the host agent's --certExpiryDuration.",
 		parseCertificateLifetimeSeconds)
@@ -253,8 +275,9 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 	}
 
 	mgr.GetWebhookServer().Register("/validate-infrastructure-cluster-x-k8s-io-v1beta1-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostValidator{
-		Client:  mgr.GetClient(),
-		Decoder: admission.NewDecoder(mgr.GetScheme()),
+		Client:            mgr.GetClient(),
+		Decoder:           admission.NewDecoder(mgr.GetScheme()),
+		ClusterLabelUsers: opts.clusterLabelUsers,
 	}})
 
 	mgr.GetWebhookServer().Register("/mutate-infrastructure-cluster-x-k8s-io-v1beta1-byohost", &webhook.Admission{Handler: &infrastructurev1beta1.ByoHostIdentityStamper{
@@ -313,6 +336,7 @@ func main() {
 		customerFQDNLabel:              customerFQDNLabel,
 		tenantRevokedAnnotation:        tenantRevokedAnnotation,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
+		clusterLabelUsers:              clusterLabelUsers,
 		subjectAccessReviews:           clientset.NewForConfigOrDie(mgr.GetConfig()).AuthorizationV1().SubjectAccessReviews(),
 		// Set 'BYOH_SKIP_KERNEL_MODULE_CLEANUP=enable' to skip unloading overlay/br_netfilter kernel
 		// modules during uninstall. Real BYO hosts own their kernel and must unload these modules;
