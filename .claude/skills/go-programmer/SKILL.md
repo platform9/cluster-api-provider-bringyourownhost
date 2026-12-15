@@ -205,6 +205,10 @@ case v1.Update:
 - Define a type's methods in the same file as the type.
 - Define package-level errors, constants and vars at the top of the file where they belong. Do not scatter them through the file.
 
+## One const block and one var block per file
+
+Put all package-level constants of a file in one `const ( ... )` block, and all package-level variables in one `var ( ... )` block, at the top of the file after the imports. Do not scatter `const` or `var` declarations between functions, and do not split them over several blocks.
+
 ## Naming
 
 - Use `any` instead of `interface{}` (post-Go 1.18).
@@ -262,6 +266,12 @@ func validatePassword(s string) error {
 
 This applies to tests too: when consolidating table-driven tests, fold a deleted single-use helper's test cases into the surviving table instead of dropping coverage, and inline a single-use local variable at its one use site instead of naming it.
 
+## No one-line wrapper functions
+
+Do not write a function whose body only forwards to another call or returns one expression. Each wrapper adds a hop that a reader has to follow, and the call chain gets longer without adding logic. Call the target directly.
+
+A small function is fine when it holds logic of its own and has more than one caller.
+
 ## Receivers
 
 - Pick one receiver style per type — pointer or value, not both. Mixing leads to subtle bugs around interface satisfaction and copy semantics.
@@ -298,7 +308,7 @@ Bad:
 ```go
 func doSomething(
     t *testing.T,
-    rules []any, 
+    rules []any,
     pairs []map[string]string
 ) *Bar {
     // body
