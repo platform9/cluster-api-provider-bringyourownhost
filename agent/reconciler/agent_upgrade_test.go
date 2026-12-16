@@ -177,7 +177,7 @@ func TestHostReconciler_ExecuteAgentUpgrade_PullFailure(t *testing.T) {
 	u.packagePuller.PullReturns(assert.AnError)
 
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
-	require.NoError(t, err, "a recorded upgrade failure must not fail the reconcile")
+	require.NoError(t, err, "an upgrade failure must not fail the reconcile")
 
 	assert.Equal(t, 0, u.cmdRunner.RunCmdCallCount())
 	assert.Equal(t, 0, u.exitCallCount)
@@ -185,7 +185,20 @@ func TestHostReconciler_ExecuteAgentUpgrade_PullFailure(t *testing.T) {
 	cond := conditions.Get(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.AgentPackagePullFailedReason, cond.Reason)
-	assertUpgradeFailureRecorded(t, byoHost)
+	assert.Nil(t, byoHost.Status.FailedAgentUpgrade, "a failed pull may be temporary, so it isn't recorded")
+	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
+		"the rest of the host reconcile must still run")
+
+	// Registry back: the next tick retries.
+	u.packagePuller.PullReturns(nil)
+	u.packagePuller.PullStub = func(_ context.Context, _, destDir string) error {
+		writeFixtureArtifact(t, destDir, "agent.deb", "content")
+		return nil
+	}
+	_, err = u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
+	require.NoError(t, err)
+	assert.Equal(t, 2, u.packagePuller.PullCallCount(), "a failed pull must be retried")
+	assert.Equal(t, 1, u.exitCallCount)
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_EmptyBundle(t *testing.T) {
@@ -336,7 +349,7 @@ func failedUpgradeHost(t *testing.T, hostName string, desired, failedAssignment 
 	t.Helper()
 	u, byoHost, key := setupUpgradeCase(t, familyDebianBinary, hostName, desired)
 	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded,
-		infrastructurev1beta1.AgentPackagePullFailedReason, clusterv1.ConditionSeverityWarning, "")
+		infrastructurev1beta1.PackageInstallFailedReason, clusterv1.ConditionSeverityWarning, "")
 	byoHost.Status.FailedAgentUpgrade = failedAssignment
 	require.NoError(t, k8sClient.Status().Update(t.Context(), byoHost))
 	return u, byoHost, key

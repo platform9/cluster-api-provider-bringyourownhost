@@ -5,12 +5,16 @@ package v1beta1_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	celtest "k8s.io/apiextensions-apiserver/pkg/test"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 )
 
 const byoHostCRDPath = "../../../config/crd/bases/infrastructure.cluster.x-k8s.io_byohosts.yaml"
@@ -95,4 +99,37 @@ func TestByoHostSpec_IdentityImmutable(t *testing.T) {
 			assert.Contains(t, errs[0].Error(), wantMessage)
 		})
 	}
+}
+
+func TestDesiredAgentSpec_SameAssignment(t *testing.T) {
+	base := v1beta1.DesiredAgentSpec{
+		Version:         "v2",
+		PackageURL:      "registry.example.com/agent:v2",
+		PackageChecksum: "sha256:abc",
+		AssignedAt:      metav1.NewTime(time.Unix(1000, 0)),
+		RolloutUID:      "rollout-a",
+	}
+	tests := []struct {
+		name   string
+		mutate func(*v1beta1.DesiredAgentSpec)
+		want   bool
+	}{
+		{name: "identical", mutate: func(*v1beta1.DesiredAgentSpec) {}, want: true},
+		{name: "version", mutate: func(d *v1beta1.DesiredAgentSpec) { d.Version = "v3" }},
+		{name: "packageURL", mutate: func(d *v1beta1.DesiredAgentSpec) { d.PackageURL = "other" }},
+		{name: "packageChecksum", mutate: func(d *v1beta1.DesiredAgentSpec) { d.PackageChecksum = "sha256:def" }},
+		{name: "assignedAt", mutate: func(d *v1beta1.DesiredAgentSpec) { d.AssignedAt = metav1.NewTime(time.Unix(2000, 0)) }},
+		{name: "rolloutUID", mutate: func(d *v1beta1.DesiredAgentSpec) { d.RolloutUID = "rollout-b" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			other := base.DeepCopy()
+			tt.mutate(other)
+			assert.Equal(t, tt.want, base.SameAssignment(other))
+		})
+	}
+
+	var nilSpec *v1beta1.DesiredAgentSpec
+	assert.False(t, nilSpec.SameAssignment(&base))
+	assert.False(t, base.SameAssignment(nil))
 }

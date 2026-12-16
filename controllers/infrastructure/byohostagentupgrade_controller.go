@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -82,7 +83,7 @@ func (r *ByoHostAgentUpgradeReconciler) Reconcile(ctx context.Context, req ctrl.
 	}
 	perHostTimeout := resolvePerHostTimeout(upgrade)
 
-	summary := summarizeHosts(hosts, upgrade.Spec.TargetVersion, upgrade.CreationTimestamp.Time, perHostTimeout)
+	summary := summarizeHosts(hosts, upgrade.Spec.TargetVersion, upgrade.UID, perHostTimeout)
 	upgrade.Status.Upgraded = clampToInt32(len(summary.converged))
 
 	if len(summary.failed) > 0 {
@@ -155,17 +156,14 @@ func (r *ByoHostAgentUpgradeReconciler) pickAndAssign(ctx context.Context, upgra
 		}
 	}
 	picked := pickHosts(candidates, maxUnavailable-len(summary.unavailable))
-	// Not before creationTimestamp, or summarizeHosts sees an earlier rollout's.
 	assignedAt := metav1.Now()
-	if assignedAt.Before(&upgrade.CreationTimestamp) {
-		assignedAt = upgrade.CreationTimestamp
-	}
 	for _, host := range picked {
 		host.Spec.DesiredAgent = &infrastructurev1beta1.DesiredAgentSpec{
 			Version:         upgrade.Spec.TargetVersion,
 			PackageURL:      upgrade.Spec.PackageURL,
 			PackageChecksum: upgrade.Spec.PackageChecksum,
 			AssignedAt:      assignedAt,
+			RolloutUID:      upgrade.UID,
 		}
 		if err := r.Update(ctx, host); err != nil {
 			log.FromContext(ctx).Error(err, "failed to assign agent upgrade to host", "host", host.Name)
@@ -201,20 +199,18 @@ type hostSummary struct {
 	unavailable map[string]struct{}
 }
 
-// summarizeHosts sorts hosts for the rollout created at createdAt. Hosts
-// assigned before createdAt belong to an earlier rollout and are picked again.
-func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string, createdAt time.Time, perHostTimeout time.Duration) hostSummary {
+// summarizeHosts sorts hosts for the rollout with UID rolloutUID.
+func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string, rolloutUID types.UID, perHostTimeout time.Duration) hostSummary {
 	s := hostSummary{unavailable: map[string]struct{}{}}
 
 	for i := range hosts {
 		host := &hosts[i]
 		converged := host.Status.AgentVersion == targetVersion
 		desired := host.Spec.DesiredAgent
-		assignedThisTarget := desired != nil && desired.Version == targetVersion &&
-			!desired.AssignedAt.Time.Before(createdAt)
-		// Only a failure of this exact assignment counts.
-		failed := conditions.IsFalse(host, infrastructurev1beta1.AgentUpgradeSucceeded) &&
-			desired.SameAssignment(host.Status.FailedAgentUpgrade)
+		assignedTarget := desired != nil && desired.Version == targetVersion
+		assignedThisTarget := assignedTarget && desired.RolloutUID == rolloutUID
+		failed := agentUpgradeFailed(host)
+		timedOut := assignedTarget && time.Since(desired.AssignedAt.Time) > perHostTimeout
 
 		switch {
 		case converged:
@@ -225,11 +221,14 @@ func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string,
 		case assignedThisTarget:
 			// In flight: assigned but not yet converged, and not explicitly
 			// failed - includes hosts stuck silently (§2.2 step 8).
-			if time.Since(desired.AssignedAt.Time) > perHostTimeout {
+			if timedOut {
 				s.failed = append(s.failed, host)
 			} else {
 				s.inFlight = append(s.inFlight, host)
 			}
+			s.unavailable[host.Name] = struct{}{}
+		case assignedTarget && !failed && !timedOut:
+			// An earlier rollout may still be installing it.
 			s.unavailable[host.Name] = struct{}{}
 		default:
 			s.notYetUpgraded = append(s.notYetUpgraded, host)
@@ -244,6 +243,23 @@ func summarizeHosts(hosts []infrastructurev1beta1.ByoHost, targetVersion string,
 		}
 	}
 	return s
+}
+
+// agentUpgradeFailed reports whether the agent failed the host's current
+// assignment. Failed pulls are retried, so they're left to perHostTimeout.
+func agentUpgradeFailed(host *infrastructurev1beta1.ByoHost) bool {
+	desired := host.Spec.DesiredAgent
+	cond := conditions.Get(host, infrastructurev1beta1.AgentUpgradeSucceeded)
+	if desired == nil || cond == nil || cond.Status != corev1.ConditionFalse {
+		return false
+	}
+	if host.Status.FailedAgentUpgrade != nil {
+		return desired.SameAssignment(host.Status.FailedAgentUpgrade)
+	}
+	// Older agents only set the condition: count it if it changed after the
+	// assignment. A repeat of the same reason is left to the timeout.
+	return cond.Reason != infrastructurev1beta1.AgentPackagePullFailedReason &&
+		!cond.LastTransitionTime.Before(&desired.AssignedAt)
 }
 
 // clampToInt32 narrows n to int32, saturating at the int32 bounds instead of

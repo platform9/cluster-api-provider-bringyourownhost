@@ -107,10 +107,8 @@ spec:
                   properties:
                     assignedAt:
                       description: |-
-                        AssignedAt is when the ByoHostAgentUpgrade rollout controller set
-                        this field, used to measure elapsed time against
-                        ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller writes it;
-                        the agent only compares it (SameAssignment).
+                        AssignedAt is when the rollout controller set this field, on its own
+                        clock; PerHostTimeout is measured from it. Only the controller writes it.
                       format: date-time
                       type: string
                     packageChecksum:
@@ -133,6 +131,9 @@ spec:
                         reference by digest (@sha256:...) rather than a mutable tag is the
                         primary integrity mechanism; see PackageChecksum for a secondary
                         check.
+                      type: string
+                    rolloutUID:
+                      description: RolloutUID is the UID of the ByoHostAgentUpgrade that made this assignment.
                       type: string
                     version:
                       description: |-
@@ -312,14 +313,12 @@ spec:
                 failedAgentUpgrade:
                   description: |-
                     FailedAgentUpgrade is the Spec.DesiredAgent the agent last failed to
-                    install. The agent doesn't retry it; the rollout controller counts it as failed.
+                    install and won't retry. Failed pulls aren't recorded.
                   properties:
                     assignedAt:
                       description: |-
-                        AssignedAt is when the ByoHostAgentUpgrade rollout controller set
-                        this field, used to measure elapsed time against
-                        ByoHostAgentUpgradeSpec.PerHostTimeout. Only the controller writes it;
-                        the agent only compares it (SameAssignment).
+                        AssignedAt is when the rollout controller set this field, on its own
+                        clock; PerHostTimeout is measured from it. Only the controller writes it.
                       format: date-time
                       type: string
                     packageChecksum:
@@ -342,6 +341,9 @@ spec:
                         reference by digest (@sha256:...) rather than a mutable tag is the
                         primary integrity mechanism; see PackageChecksum for a secondary
                         check.
+                      type: string
+                    rolloutUID:
+                      description: RolloutUID is the UID of the ByoHostAgentUpgrade that made this assignment.
                       type: string
                     version:
                       description: |-

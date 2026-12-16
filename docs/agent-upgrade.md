@@ -54,7 +54,7 @@ On a mismatch between `desiredAgent.version` and its own version, the agent:
    relies on — don't shrink `StartLimitIntervalSec` back toward `RestartSec` if you ever touch that
    unit file, it silently disables the crash-loop protection.
 6. On any failure, the host's `AgentUpgradeSucceeded` condition is set `False` with one of these
-   reasons, and nothing further is attempted automatically:
+   reasons:
 
    | Reason | Meaning |
    |---|---|
@@ -63,9 +63,11 @@ On a mismatch between `desiredAgent.version` and its own version, the agent:
    | `PackageChecksumMismatch` | The extracted artifact didn't match `desiredAgent.packageChecksum`. |
    | `PackageInstallFailed` | `dpkg`/`rpm` exited non-zero. |
 
-   `desiredAgent` is left untouched on failure — retrying is the rollout controller's job, not the
-   agent's. The agent copies the failed assignment to `status.failedAgentUpgrade` and doesn't try it
-   again; the rest of the host's reconcile carries on. Any new assignment is tried.
+   `desiredAgent` is left untouched on failure, and the rest of the host's reconcile carries on.
+   A failed pull may be temporary, so the agent tries it again on every heartbeat (30s by default)
+   until it succeeds or the rollout times the host out. For the other three reasons the agent copies
+   the failed assignment to `status.failedAgentUpgrade` and doesn't try it again; only a new
+   assignment is tried.
 
 Two labels are set automatically on every `ByoHost` at registration
 (`agent/registration/host_registrar.go`), used for targeting a `ByoHostAgentUpgrade` at a specific
@@ -125,7 +127,10 @@ status:
 
 Per-host timing (when a host was assigned this rollout's `targetVersion`, which `perHostTimeout`
 measures against) lives on that host's own `ByoHost.spec.desiredAgent.assignedAt`, not here — the
-rollout controller stamps it in the same write as `version`/`packageURL`/`packageChecksum`.
+rollout controller stamps it, on its own clock, in the same write as
+`version`/`packageURL`/`packageChecksum`. The same write sets `desiredAgent.rolloutUID` to the
+`ByoHostAgentUpgrade`'s UID, which is how a rollout tells its own assignments from an earlier
+one's.
 
 ### What counts as "unavailable," and why it matters
 
@@ -133,7 +138,8 @@ The rollout never has more than `maxUnavailable` hosts simultaneously **unavaila
 unavailable is the union of two sets, not their sum — a host in both only counts once:
 
 - **In flight**: assigned this rollout's `targetVersion` but not yet converged, and not yet marked
-  failed.
+  failed. A host an earlier rollout assigned the same `targetVersion` counts too, until that
+  assignment fails or is older than this rollout's `perHostTimeout`; only then is it reassigned.
 - **Disconnected**: `AgentConnected` is not `True` — computed across *every* selector-matched host,
   whether this rollout has touched it yet or not. This is what lets the rollout notice a host that
   already converged and later crashed, and pause before starting the next batch, without needing a
@@ -148,13 +154,18 @@ Two distinct "can't proceed right now" states exist, and they behave differently
   created), the budget frees up and picking resumes automatically on the next reconcile. This can
   make a rollout appear stuck at `Pending` indefinitely if a selector-matched host is unhealthy for
   an unrelated reason — check `RolloutAvailable`'s message before assuming a bug.
-- **Failed (hard, terminal)**: a host's `AgentUpgradeSucceeded` condition goes `False`, or it stays
-  in-flight past `perHostTimeout`. `phase` becomes `Failed` permanently — **no further hosts are
+- **Failed (hard, terminal)**: a host fails this rollout's assignment, or it stays in-flight past
+  `perHostTimeout`. A failure counts when the agent records the assignment in
+  `status.failedAgentUpgrade`. A failed pull isn't recorded, so a registry that stays unreachable
+  fails the host at `perHostTimeout`. Agents too old to set `status.failedAgentUpgrade` only set the
+  condition: their failure counts if the condition went `False` with a reason other than
+  `AgentPackagePullFailed` at or after `assignedAt`. One that fails again with the reason it already
+  had doesn't move the condition's time, so only `perHostTimeout` catches it. `phase` becomes `Failed` permanently — **no further hosts are
   ever selected by this object again**, and already-upgraded hosts are left as-is. There is no
   automatic retry and no automatic rollback of any kind. To retry, fix the underlying problem
   (e.g. a corrected `packageURL`) and create a **new** `ByoHostAgentUpgrade`. The same
-  `targetVersion` is fine: hosts assigned by an earlier rollout are assigned again with the new
-  object's package.
+  `targetVersion` is fine: hosts whose earlier assignment failed or timed out are assigned again
+  with the new object's package.
 
 ## Rollback
 

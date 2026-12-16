@@ -141,7 +141,7 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 		logger.Error(err, "failed to patch heartbeat")
 	}
 
-	// A recorded upgrade failure doesn't block the rest of the reconcile.
+	// An upgrade failure doesn't block the rest of the reconcile.
 	if err := r.executeAgentUpgrade(ctx, byoHost); err != nil && !errors.Is(err, errAgentUpgradeFailed) {
 		return ctrl.Result{}, err
 	}
@@ -329,8 +329,10 @@ func (r *HostReconciler) fetchAgentUpgradePackage(ctx context.Context, byoHost *
 
 	logger.Info("pulling agent upgrade package", "ref", byoHost.Spec.DesiredAgent.PackageURL)
 	if err = r.PackagePull(ctx, byoHost.Spec.DesiredAgent.PackageURL, destDir); err != nil {
-		return "", "", r.failAgentUpgrade(ctx, byoHost, err, "error pulling agent upgrade package",
+		// May be temporary: not recorded, so the next tick retries.
+		r.markAgentUpgradeFailed(ctx, byoHost, err, "error pulling agent upgrade package",
 			"AgentPackagePullFailed", infrastructurev1beta1.AgentPackagePullFailedReason)
+		return "", "", fmt.Errorf("%w: %w", errAgentUpgradeFailed, err)
 	}
 
 	family = registration.GetOSFamily(r.LookPath)
@@ -349,18 +351,22 @@ func (r *HostReconciler) fetchAgentUpgradePackage(ctx context.Context, byoHost *
 	return artifactPath, family, nil
 }
 
-// errAgentUpgradeFailed wraps failures failAgentUpgrade has recorded.
+// errAgentUpgradeFailed wraps failures reported on AgentUpgradeSucceeded.
 var errAgentUpgradeFailed = errors.New("agent upgrade failed")
 
-// failAgentUpgrade is the shared failure tail for every executeAgentUpgrade
-// branch. It records the failed assignment and wraps err in
-// errAgentUpgradeFailed.
+// failAgentUpgrade reports a failure a retry won't fix and records the
+// assignment so it isn't tried again.
 func (r *HostReconciler) failAgentUpgrade(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, err error, logMsg, eventReason, conditionReason string) error {
+	r.markAgentUpgradeFailed(ctx, byoHost, err, logMsg, eventReason, conditionReason)
+	byoHost.Status.FailedAgentUpgrade = byoHost.Spec.DesiredAgent.DeepCopy()
+	return fmt.Errorf("%w: %w", errAgentUpgradeFailed, err)
+}
+
+// markAgentUpgradeFailed logs err and reports it on AgentUpgradeSucceeded.
+func (r *HostReconciler) markAgentUpgradeFailed(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, err error, logMsg, eventReason, conditionReason string) {
 	ctrl.LoggerFrom(ctx).Error(err, logMsg)
 	r.Recorder.Event(byoHost, corev1.EventTypeWarning, eventReason, logMsg)
 	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded, conditionReason, clusterv1.ConditionSeverityWarning, "")
-	byoHost.Status.FailedAgentUpgrade = byoHost.Spec.DesiredAgent.DeepCopy()
-	return fmt.Errorf("%w: %w", errAgentUpgradeFailed, err)
 }
 
 // findPackageArtifact returns the single *.deb (family ==
