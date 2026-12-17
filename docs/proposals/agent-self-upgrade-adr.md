@@ -442,6 +442,11 @@ needs to move backward, that happens the same way recovering a host stuck after 
 already does (§1.2) — SSH/Ansible, entirely outside this design — not by pointing this mechanism
 at an old version and expecting it to work.
 
+**Correction (2026-12-17):** the backstop above holds only for `rpm`. `dpkg -i` installs an older
+`.deb` without any flag, so on Debian/Ubuntu hosts a lower `TargetVersion` would downgrade the
+host silently. The controller now skips hosts newer than the target instead (§2.5.3,
+`AgentNewerThanTarget`), so no host is ever moved to an older version.
+
 ### 2.5 Additions for upgrades at scale (revision 2026-12-17)
 
 These come from the kaapi review (see the revision note at the top). Each one is generic, and
@@ -508,6 +513,7 @@ Now, before picking hosts, the controller skips a host that hasn't been assigned
 |---|---|
 | `AgentDisconnected` | `AgentConnected != True` |
 | `AgentTooOld` | `Status.AgentVersion` is empty or older than `MinSelfUpgradeVersion`. Older agents can't upgrade safely: their package scripts break the install (KAAP-2698, KAAP-2699). These hosts need a manual upgrade or re-onboarding. |
+| `AgentNewerThanTarget` | `Status.AgentVersion` is a higher semver than `TargetVersion`. `dpkg -i` would downgrade it silently (§2.4). For example, a host onboarded with a newer `byohctl` than the controller. |
 
 `MinSelfUpgradeVersion` is a constant in the controller. It is the first release that includes
 the KAAP-2698, KAAP-2699 and KAAP-2707 fixes.
@@ -699,7 +705,7 @@ Added by §2.5:
     is `Completed` or `Failed`;
   - a `PackageURL` outside the allowlist is rejected;
   - spec updates are rejected.
-- Skipped hosts: a disconnected or too-old host is listed with its reason and does not use the
+- Skipped hosts: a disconnected, too-old or newer-than-target host is listed with its reason and does not use the
   budget. With 1% `MaxUnavailable` and some hosts offline before the start, the rollout still
   picks hosts. A skipped host that reconnects gets picked.
 - `MaxFailures`: with N allowed, the rollout keeps going through N failures and goes to `Failed`
