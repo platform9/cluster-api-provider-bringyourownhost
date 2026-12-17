@@ -186,18 +186,18 @@ func TestHostReconciler_ExecuteAgentUpgrade_PullFailure(t *testing.T) {
 	require.NotNil(t, cond)
 	assert.Equal(t, infrastructurev1beta1.AgentPackagePullFailedReason, cond.Reason)
 	assert.Nil(t, byoHost.Status.FailedAgentUpgrade, "a failed pull may be temporary, so it isn't recorded")
-	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
-		"the rest of the host reconcile must still run")
+	bootstrapReconciled := conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+	assert.True(t, bootstrapReconciled, "the rest of the host reconcile must still run")
 
 	// Registry back: the next tick retries.
-	u.packagePuller.PullReturns(nil)
 	u.packagePuller.PullStub = func(_ context.Context, _, destDir string) error {
 		writeFixtureArtifact(t, destDir, "agent.deb", "content")
 		return nil
 	}
 	_, err = u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
 	require.NoError(t, err)
-	assert.Equal(t, 2, u.packagePuller.PullCallCount(), "a failed pull must be retried")
+	pulls := u.packagePuller.PullCallCount()
+	assert.Equal(t, 2, pulls, "a failed pull must be retried")
 	assert.Equal(t, 1, u.exitCallCount)
 }
 
@@ -338,10 +338,9 @@ func TestHostReconciler_ExecuteAgentUpgrade_SuccessRHEL(t *testing.T) {
 // assertUpgradeFailureRecorded checks the failure was recorded and the reconcile carried on.
 func assertUpgradeFailureRecorded(t *testing.T, byoHost *infrastructurev1beta1.ByoHost) {
 	t.Helper()
-	assert.True(t, byoHost.Spec.DesiredAgent.SameAssignment(byoHost.Status.FailedAgentUpgrade),
-		"the failed assignment must be recorded")
-	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
-		"the rest of the host reconcile must still run")
+	assert.Equal(t, byoHost.Spec.DesiredAgent, byoHost.Status.FailedAgentUpgrade, "the failed assignment must be recorded")
+	bootstrapReconciled := conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+	assert.True(t, bootstrapReconciled, "the rest of the host reconcile must still run")
 }
 
 // failedUpgradeHost creates a host that already failed failedAssignment.
@@ -351,7 +350,8 @@ func failedUpgradeHost(t *testing.T, hostName string, desired, failedAssignment 
 	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded,
 		infrastructurev1beta1.PackageInstallFailedReason, clusterv1.ConditionSeverityWarning, "")
 	byoHost.Status.FailedAgentUpgrade = failedAssignment
-	require.NoError(t, k8sClient.Status().Update(t.Context(), byoHost))
+	err := k8sClient.Status().Update(t.Context(), byoHost)
+	require.NoError(t, err)
 	return u, byoHost, key
 }
 
@@ -366,11 +366,14 @@ func TestHostReconciler_ExecuteAgentUpgrade_SkipsAssignmentThatAlreadyFailed(t *
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	assert.Equal(t, 0, u.packagePuller.PullCallCount(), "the failed assignment must not be retried")
-	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
-	assert.True(t, conditions.IsFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded))
-	assert.True(t, conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded),
-		"the rest of the host reconcile must still run")
+	pulls := u.packagePuller.PullCallCount()
+	assert.Equal(t, 0, pulls, "the failed assignment must not be retried")
+	err = k8sClient.Get(t.Context(), key, byoHost)
+	require.NoError(t, err)
+	upgradeFailed := conditions.IsFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
+	assert.True(t, upgradeFailed)
+	bootstrapReconciled := conditions.Has(byoHost, infrastructurev1beta1.K8sNodeBootstrapSucceeded)
+	assert.True(t, bootstrapReconciled, "the rest of the host reconcile must still run")
 }
 
 func TestHostReconciler_ExecuteAgentUpgrade_RetriesNewAssignment(t *testing.T) {
@@ -391,7 +394,8 @@ func TestHostReconciler_ExecuteAgentUpgrade_RetriesNewAssignment(t *testing.T) {
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	assert.Equal(t, 1, u.packagePuller.PullCallCount(), "a new assignment must be tried")
+	pulls := u.packagePuller.PullCallCount()
+	assert.Equal(t, 1, pulls, "a new assignment must be tried")
 	assert.Equal(t, 1, u.exitCallCount)
 }
 
@@ -403,8 +407,10 @@ func TestHostReconciler_ExecuteAgentUpgrade_ConvergedClearsFailure(t *testing.T)
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
 	require.NoError(t, err)
 
-	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
-	assert.True(t, conditions.IsTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded))
+	err = k8sClient.Get(t.Context(), key, byoHost)
+	require.NoError(t, err)
+	upgradeSucceeded := conditions.IsTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
+	assert.True(t, upgradeSucceeded)
 	assert.Nil(t, byoHost.Status.FailedAgentUpgrade)
 }
 
@@ -419,7 +425,9 @@ func TestHostReconciler_ExecuteAgentUpgrade_LocalErrorIsRetried(t *testing.T) {
 	_, err := u.r.Reconcile(t.Context(), controllerruntime.Request{NamespacedName: key})
 	require.Error(t, err, "a local error must fail the reconcile so it's retried")
 
-	assert.Equal(t, 0, u.packagePuller.PullCallCount())
-	require.NoError(t, k8sClient.Get(t.Context(), key, byoHost))
+	pulls := u.packagePuller.PullCallCount()
+	assert.Equal(t, 0, pulls)
+	err = k8sClient.Get(t.Context(), key, byoHost)
+	require.NoError(t, err)
 	assert.Nil(t, byoHost.Status.FailedAgentUpgrade, "a local error isn't a failed assignment")
 }

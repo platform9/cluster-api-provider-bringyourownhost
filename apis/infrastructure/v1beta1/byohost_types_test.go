@@ -102,34 +102,78 @@ func TestByoHostSpec_IdentityImmutable(t *testing.T) {
 }
 
 func TestDesiredAgentSpec_SameAssignment(t *testing.T) {
-	base := v1beta1.DesiredAgentSpec{
+	base := &v1beta1.DesiredAgentSpec{
 		Version:         "v2",
 		PackageURL:      "registry.example.com/agent:v2",
 		PackageChecksum: "sha256:abc",
 		AssignedAt:      metav1.NewTime(time.Unix(1000, 0)),
 		RolloutUID:      "rollout-a",
 	}
-	tests := []struct {
-		name   string
-		mutate func(*v1beta1.DesiredAgentSpec)
-		want   bool
-	}{
-		{name: "identical", mutate: func(*v1beta1.DesiredAgentSpec) {}, want: true},
-		{name: "version", mutate: func(d *v1beta1.DesiredAgentSpec) { d.Version = "v3" }},
-		{name: "packageURL", mutate: func(d *v1beta1.DesiredAgentSpec) { d.PackageURL = "other" }},
-		{name: "packageChecksum", mutate: func(d *v1beta1.DesiredAgentSpec) { d.PackageChecksum = "sha256:def" }},
-		{name: "assignedAt", mutate: func(d *v1beta1.DesiredAgentSpec) { d.AssignedAt = metav1.NewTime(time.Unix(2000, 0)) }},
-		{name: "rolloutUID", mutate: func(d *v1beta1.DesiredAgentSpec) { d.RolloutUID = "rollout-b" }},
+	with := func(mutate func(*v1beta1.DesiredAgentSpec)) *v1beta1.DesiredAgentSpec {
+		d := base.DeepCopy()
+		mutate(d)
+		return d
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			other := base.DeepCopy()
-			tt.mutate(other)
-			assert.Equal(t, tt.want, base.SameAssignment(other))
+	testCases := []struct {
+		name  string
+		d     *v1beta1.DesiredAgentSpec
+		other *v1beta1.DesiredAgentSpec
+		want  bool
+	}{
+		{
+			name:  "identical",
+			d:     base,
+			other: base.DeepCopy(),
+			want:  true,
+		},
+		{
+			name:  "different version",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.Version = "v3" }),
+			want:  false,
+		},
+		{
+			name:  "different packageURL",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.PackageURL = "registry.example.com/other:v2" }),
+			want:  false,
+		},
+		{
+			name:  "different packageChecksum",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.PackageChecksum = "sha256:def" }),
+			want:  false,
+		},
+		{
+			name:  "different assignedAt",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.AssignedAt = metav1.NewTime(time.Unix(2000, 0)) }),
+			want:  false,
+		},
+		{
+			name:  "different rolloutUID",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.RolloutUID = "rollout-b" }),
+			want:  false,
+		},
+		{
+			name:  "nil receiver",
+			d:     nil,
+			other: base,
+			want:  false,
+		},
+		{
+			name:  "nil other",
+			d:     base,
+			other: nil,
+			want:  false,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.d.SameAssignment(tc.other)
+			assert.Equal(t, tc.want, got)
 		})
 	}
-
-	var nilSpec *v1beta1.DesiredAgentSpec
-	assert.False(t, nilSpec.SameAssignment(&base))
-	assert.False(t, base.SameAssignment(nil))
 }

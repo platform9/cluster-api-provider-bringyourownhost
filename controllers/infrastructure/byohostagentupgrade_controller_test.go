@@ -336,24 +336,25 @@ func TestByoHostAgentUpgradeController_RejectsFloatingTargetVersion(t *testing.T
 	assert.Error(t, err, "the CRD's validation pattern must reject a floating TargetVersion at admission")
 }
 
-// assignEarlierRollout assigns host targetVersion from another rollout, assignedAgo ago.
-func assignEarlierRollout(t *testing.T, host *infrastructurev1beta1.ByoHost, targetVersion string, assignedAgo time.Duration) *infrastructurev1beta1.ByoHost {
+// assignEarlierRollout assigns host v2.0.0 from another rollout, assignedAgo ago.
+func assignEarlierRollout(t *testing.T, host *infrastructurev1beta1.ByoHost, assignedAgo time.Duration) *infrastructurev1beta1.ByoHost {
 	t.Helper()
 	host = refreshHost(t, host)
 	host.Spec.DesiredAgent = &infrastructurev1beta1.DesiredAgentSpec{
-		Version:    targetVersion,
-		PackageURL: "registry.example.com/wrong:" + targetVersion,
+		Version:    "v2.0.0",
+		PackageURL: "registry.example.com/wrong:v2.0.0",
 		AssignedAt: metav1.NewTime(time.Now().Add(-assignedAgo).Truncate(time.Second)),
 		RolloutUID: "earlier-rollout",
 	}
-	require.NoError(t, directClient.Update(context.Background(), host))
+	err := directClient.Update(context.Background(), host)
+	require.NoError(t, err)
 	return host
 }
 
-// failHostEarlierRollout gives host a failed targetVersion assignment from an earlier rollout.
-func failHostEarlierRollout(t *testing.T, host *infrastructurev1beta1.ByoHost, targetVersion string) *infrastructurev1beta1.ByoHost {
+// failHostEarlierRollout gives host a failed v2.0.0 assignment from another rollout.
+func failHostEarlierRollout(t *testing.T, host *infrastructurev1beta1.ByoHost) *infrastructurev1beta1.ByoHost {
 	t.Helper()
-	host = assignEarlierRollout(t, host, targetVersion, 0)
+	host = assignEarlierRollout(t, host, 0)
 	return patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
 		conditions.MarkFalse(h, infrastructurev1beta1.AgentUpgradeSucceeded, infrastructurev1beta1.PackageInstallFailedReason, clusterv1.ConditionSeverityWarning, "")
 		h.Status.FailedAgentUpgrade = h.Spec.DesiredAgent.DeepCopy()
@@ -363,12 +364,12 @@ func failHostEarlierRollout(t *testing.T, host *infrastructurev1beta1.ByoHost, t
 func TestByoHostAgentUpgradeController_RetryAfterEarlierFailedRollout(t *testing.T) {
 	cohort := "retry-same-target"
 	host := newCohortHost(t, cohort, cohort+"-host-", true, "v1.0.0")
-	failHostEarlierRollout(t, host, "v2.0.0")
+	failHostEarlierRollout(t, host)
 	upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
 
 	upgrade = reconcileUpgrade(t, upgrade)
 
-	assert.NotEqual(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase,
+	assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseProgressing, upgrade.Status.Phase,
 		"an earlier rollout's failure must not fail this one")
 	desired := refreshHost(t, host).Spec.DesiredAgent
 	require.NotNil(t, desired)
@@ -377,7 +378,7 @@ func TestByoHostAgentUpgradeController_RetryAfterEarlierFailedRollout(t *testing
 
 	// The agent hasn't tried it yet, so the host is in flight, not failed.
 	upgrade = reconcileUpgrade(t, upgrade)
-	assert.NotEqual(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
+	assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseProgressing, upgrade.Status.Phase)
 
 	// The agent fails it too, so the rollout fails.
 	patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
@@ -385,13 +386,13 @@ func TestByoHostAgentUpgradeController_RetryAfterEarlierFailedRollout(t *testing
 	})
 	upgrade = reconcileUpgrade(t, upgrade)
 	assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
-	assert.Contains(t, upgrade.Status.FailedHosts, host.Name)
+	assert.Equal(t, []string{host.Name}, upgrade.Status.FailedHosts)
 }
 
 func TestByoHostAgentUpgradeController_EarlierRolloutInFlightIsUnavailable(t *testing.T) {
 	cohort := "earlier-in-flight"
 	installing := newCohortHost(t, cohort, cohort+"-installing-", true, "v1.0.0")
-	installing = assignEarlierRollout(t, installing, "v2.0.0", 0)
+	installing = assignEarlierRollout(t, installing, 0)
 	idle := newCohortHost(t, cohort, cohort+"-idle-", true, "v1.0.0")
 	upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
 
@@ -399,49 +400,57 @@ func TestByoHostAgentUpgradeController_EarlierRolloutInFlightIsUnavailable(t *te
 
 	assert.NotEqual(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
 	assert.EqualValues(t, 1, upgrade.Status.UnavailableCount)
-	assert.True(t, refreshHost(t, installing).Spec.DesiredAgent.SameAssignment(installing.Spec.DesiredAgent),
-		"an install that may still be running must not be reassigned")
-	assert.Equal(t, "", desiredVersion(refreshHost(t, idle)), "maxUnavailable must count the earlier rollout's host")
+	got := refreshHost(t, installing).Spec.DesiredAgent
+	assert.Equal(t, installing.Spec.DesiredAgent, got, "an install that may still be running must not be reassigned")
+	idleVersion := desiredVersion(refreshHost(t, idle))
+	assert.Empty(t, idleVersion, "maxUnavailable must count the earlier rollout's host")
 }
 
 func TestByoHostAgentUpgradeController_EarlierRolloutTimedOutIsReassigned(t *testing.T) {
 	cohort := "earlier-timed-out"
 	host := newCohortHost(t, cohort, cohort+"-host-", true, "v1.0.0")
-	assignEarlierRollout(t, host, "v2.0.0", time.Hour)
+	assignEarlierRollout(t, host, time.Hour)
 	upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
 
 	upgrade = reconcileUpgrade(t, upgrade)
 
-	assert.NotEqual(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
+	assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseProgressing, upgrade.Status.Phase)
 	desired := refreshHost(t, host).Spec.DesiredAgent
 	require.NotNil(t, desired)
 	assert.Equal(t, upgrade.UID, desired.RolloutUID)
 	assert.Equal(t, upgrade.Spec.PackageURL, desired.PackageURL)
 }
 
-// setUpgradeCondition sets AgentUpgradeSucceeded False as an older agent would.
-func setUpgradeCondition(t *testing.T, host *infrastructurev1beta1.ByoHost, reason string, transitioned time.Time) {
-	t.Helper()
-	patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
-		c := conditions.FalseCondition(infrastructurev1beta1.AgentUpgradeSucceeded, reason, clusterv1.ConditionSeverityWarning, "")
-		c.LastTransitionTime = metav1.NewTime(transitioned.Truncate(time.Second))
-		h.Status.Conditions = append(h.Status.Conditions, *c)
-	})
-}
-
 func TestByoHostAgentUpgradeController_OlderAgentFailure(t *testing.T) {
-	tests := []struct {
-		name       string
-		reason     string
-		before     bool
-		wantFailed bool
+	testCases := []struct {
+		name string
+		// reason and transitionOffset (from assignedAt) describe the
+		// AgentUpgradeSucceeded=False condition an older agent leaves.
+		reason           string
+		transitionOffset time.Duration
+		wantPhase        infrastructurev1beta1.ByoHostAgentUpgradePhase
 	}{
-		{name: "install failure", reason: infrastructurev1beta1.PackageInstallFailedReason, wantFailed: true},
-		{name: "pull failure is left to the timeout", reason: infrastructurev1beta1.AgentPackagePullFailedReason},
-		{name: "failure from before the assignment", reason: infrastructurev1beta1.PackageInstallFailedReason, before: true},
+		{
+			name:             "install failure after the assignment",
+			reason:           infrastructurev1beta1.PackageInstallFailedReason,
+			transitionOffset: time.Second,
+			wantPhase:        infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed,
+		},
+		{
+			name:             "pull failure after the assignment",
+			reason:           infrastructurev1beta1.AgentPackagePullFailedReason,
+			transitionOffset: time.Second,
+			wantPhase:        infrastructurev1beta1.ByoHostAgentUpgradePhaseProgressing,
+		},
+		{
+			name:             "install failure before the assignment",
+			reason:           infrastructurev1beta1.PackageInstallFailedReason,
+			transitionOffset: -time.Hour,
+			wantPhase:        infrastructurev1beta1.ByoHostAgentUpgradePhaseProgressing,
+		},
 	}
-	for i, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for i, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
 			cohort := fmt.Sprintf("older-agent-%d", i)
 			host := newCohortHost(t, cohort, cohort+"-host-", true, "v1.0.0")
 			upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
@@ -449,18 +458,15 @@ func TestByoHostAgentUpgradeController_OlderAgentFailure(t *testing.T) {
 			desired := refreshHost(t, host).Spec.DesiredAgent
 			require.NotNil(t, desired)
 
-			transitioned := desired.AssignedAt.Add(time.Second)
-			if tt.before {
-				transitioned = desired.AssignedAt.Add(-time.Hour)
-			}
-			setUpgradeCondition(t, host, tt.reason, transitioned)
+			// Set directly so the condition keeps this lastTransitionTime.
+			patchHost(t, host, func(h *infrastructurev1beta1.ByoHost) {
+				cond := conditions.FalseCondition(infrastructurev1beta1.AgentUpgradeSucceeded, tc.reason, clusterv1.ConditionSeverityWarning, "")
+				cond.LastTransitionTime = metav1.NewTime(desired.AssignedAt.Add(tc.transitionOffset))
+				h.Status.Conditions = append(h.Status.Conditions, *cond)
+			})
 
 			upgrade = reconcileUpgrade(t, upgrade)
-			if tt.wantFailed {
-				assert.Equal(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
-			} else {
-				assert.NotEqual(t, infrastructurev1beta1.ByoHostAgentUpgradePhaseFailed, upgrade.Status.Phase)
-			}
+			assert.Equal(t, tc.wantPhase, upgrade.Status.Phase)
 		})
 	}
 }
@@ -485,11 +491,19 @@ func TestByoHostAgentUpgradeController_LaggingClock(t *testing.T) {
 	host := newCohortHost(t, cohort, cohort+"-host-", true, "v1.0.0")
 	upgrade := newUpgradeForTest(t, cohort, "v2.0.0", 1)
 	r := &controllers.ByoHostAgentUpgradeReconciler{
-		Client:   laggingClockClient{Client: directClient, lag: time.Hour},
+		Client: laggingClockClient{
+			Client: directClient,
+			lag:    time.Hour,
+		},
 		Scheme:   scheme.Scheme,
 		Recorder: record.NewFakeRecorder(32),
 	}
-	req := reconcile.Request{NamespacedName: types.NamespacedName{Name: upgrade.Name, Namespace: upgrade.Namespace}}
+	req := reconcile.Request{
+		NamespacedName: types.NamespacedName{
+			Name:      upgrade.Name,
+			Namespace: upgrade.Namespace,
+		},
+	}
 
 	_, err := r.Reconcile(context.Background(), req)
 	require.NoError(t, err)
@@ -500,5 +514,6 @@ func TestByoHostAgentUpgradeController_LaggingClock(t *testing.T) {
 
 	_, err = r.Reconcile(context.Background(), req)
 	require.NoError(t, err)
-	assert.True(t, refreshHost(t, host).Spec.DesiredAgent.SameAssignment(first), "the host must not be reassigned")
+	second := refreshHost(t, host).Spec.DesiredAgent
+	assert.Equal(t, first, second, "the host must not be reassigned")
 }
