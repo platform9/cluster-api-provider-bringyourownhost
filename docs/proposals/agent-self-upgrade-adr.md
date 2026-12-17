@@ -477,6 +477,11 @@ A mutating webhook on `ByoHostAgentUpgrade` fills in empty fields on create:
 An on-prem or air-gapped install changes the target by setting the chart values. Nothing else
 changes.
 
+`agentVersion` must default to the image tag in the chart template, not be a separate value
+someone has to set. Otherwise a chart that bumps the image but forgets `agentVersion` keeps
+upgrading hosts to the old agent, with no error. Building the version into the manager binary
+(the same ldflags the agent uses) is better still: then `--agent-version` is only an override.
+
 `TargetVersion` becomes optional in the CRD schema. The strict semver pattern (§2.1) stays.
 Schema validation runs after mutating webhooks, so a defaulted value is still checked.
 
@@ -584,15 +589,26 @@ type ByoHostAgentUpgradeStatus struct {
 Today there is no finalizer. If you delete the upgrade mid-rollout, hosts that already have
 `DesiredAgent` keep it, and nothing tracks them any more.
 
-A finalizer is added. What it does is open (§8 Q6):
+A finalizer is added. On delete, the controller **stops** the rollout:
 
-- **(a) Block:** the delete waits until the rollout is `Completed` or `Failed`. Simple, but a
-  stuck host keeps the object around until `PerHostTimeout` fires.
-- **(b) Stop:** pick no new hosts, let in-flight hosts finish (converge, fail, or time out), then
-  clear `DesiredAgent` on failed hosts so a later upgrade can retry them cleanly. Then remove the
-  finalizer.
+1. Picks no new hosts.
+2. Waits for in-flight hosts to finish: converge, fail, or time out. A host can't be stopped
+   safely in the middle of `dpkg -i`, and this takes at most `PerHostTimeout`.
+3. Removes the finalizer.
 
-Proposed: (b). It matches what a user means by "cancel".
+It doesn't clear `DesiredAgent` on any host:
+
+- **Upgraded hosts:** `DesiredAgent.Version` equals their own version, so the agent does nothing.
+- **Failed hosts:** since KAAP-2707/KAAP-2700 (#351), the agent records the failure in
+  `status.failedAgentUpgrade` and doesn't retry. A later upgrade gives the host a new assignment
+  (a new `AssignedAt`), so it is retried then.
+
+The other option was to block the delete until the rollout ends by itself. That is less code,
+but the user clicks delete and the controller keeps picking new hosts for hours. At scale,
+delete would look broken.
+
+To continue after a stop, create a new upgrade. Hosts that already upgraded count as done, so it
+only picks the rest. Pause and resume, keeping the same object, is a follow-up (§2.5.8).
 
 #### 2.5.7 Optional: clean up finished upgrades
 
@@ -600,6 +616,15 @@ Proposed: (b). It matches what a user means by "cancel".
 upgrade once it has been `Completed` or `Failed` for that long. This is nice to have, not
 required. Combined with "one active upgrade per namespace", finished upgrades stay around as
 history until someone deletes them.
+
+#### 2.5.8 Follow-up: pause
+
+`Paused bool` in the spec. While it is true, the controller picks no new hosts, and in-flight
+hosts finish, the same as a stop (§2.5.6). The difference is that the object stays: set it back
+to false and picking resumes with the same counts and history. This is what maintenance windows
+need (upgrade at night, pause in the morning). `Paused` would be the only spec field allowed to
+change after create (§2.5.2 rule 3). Not needed for v1: stop, then create a new upgrade, covers
+"continue later".
 
 ---
 
@@ -713,8 +738,9 @@ Added by §2.5:
   unchanged.
 - Two active upgrades in one namespace (created around the webhook): the newer one picks nothing
   and stays `Pending` with reason `AnotherUpgradeActive`.
-- Delete mid-rollout: depends on the choice in §8 Q6. For (b): no new hosts are picked, in-flight
-  hosts finish, failed hosts have `DesiredAgent` cleared, then the object goes away.
+- Delete mid-rollout: no new hosts are picked, in-flight hosts finish, then the object goes away.
+  `DesiredAgent` is left as it is on every host. A new upgrade with the same target then picks
+  only the hosts that aren't upgraded yet, including the failed ones.
 - The status lists stop at 100 entries, and the counts stay exact.
 
 ### 5.3 e2e: `test/e2e/agent_upgrade_test.go`
@@ -777,8 +803,9 @@ original draft — a trivially small `.deb` (and, if the fleet mix is real rathe
   2. Validating webhook (§2.5.2).
   3. Skipped hosts, error text and the `HostResult` status (§2.5.3, §2.5.5).
   4. `MaxFailures` (§2.5.4).
-  5. Finalizer and delete behavior, once §8 Q6 is decided (§2.5.6).
+  5. Finalizer and stop on delete (§2.5.6).
   6. Optional: TTL (§2.5.7).
+  7. Follow-up: pause (§2.5.8).
 
   The fixes for KAAP-2698, KAAP-2699 and KAAP-2707 must be merged first, because
   `MinSelfUpgradeVersion` depends on them.
@@ -834,8 +861,11 @@ original draft — a trivially small `.deb` (and, if the fleet mix is real rathe
    validation error on the CR. Worth deciding whether the CRD (or an admission webhook) should
    cross-check `Selector`-matched hosts' `HostArchitectureLabel`/`HostOSFamilyLabel` for
    homogeneity before allowing the CR to proceed at all.
-6. **Delete mid-rollout: block, or stop and let in-flight hosts finish?** See §2.5.6. Proposed:
-   stop.
+6. **Delete mid-rollout: block, or stop and let in-flight hosts finish?** Decided: stop (§2.5.6).
 7. **Should `MinSelfUpgradeVersion` be a constant or a flag?** A constant is simpler and can't be
    set wrong. A flag lets an operator skip hosts they know are broken without a new release.
    Proposed: constant.
+8. **Registry rate limits when many hosts pull at once.** Each batch pulls the agent bundle from
+   the registry at the same time. At 10% of a large fleet, that is hundreds of pulls. Rate-limited
+   pulls fail with `AgentPackagePullFailed` and count toward `MaxFailures`. Is the batch size
+   enough of a limit, or do we need a separate pull limit (or retry on pull failure only)?
