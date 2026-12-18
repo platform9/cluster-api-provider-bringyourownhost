@@ -18,6 +18,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/cluster-api/test/framework/clusterctl"
 	"sigs.k8s.io/cluster-api/util"
@@ -74,6 +75,34 @@ var _ = Describe("When BYOH joins existing cluster [PR-Blocking]", func() {
 				infrastructurev1beta1.K8sComponentsInstallationSucceeded,
 				infrastructurev1beta1.K8sNodeBootstrapSucceeded,
 			)
+		}
+
+		By("Checking the agents record the join as events in the tenant namespace")
+		for _, byoHostName := range []string{byoHostName1, byoHostName2} {
+			byoHost, err := findByoHost(ctx, bootstrapClusterProxy.GetClient(), namespace.Name, byoHostName)
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(func() ([]string, error) {
+				events := &corev1.EventList{}
+				err := bootstrapClusterProxy.GetClient().List(ctx, events,
+					ctrlclient.InNamespace(namespace.Name),
+					ctrlclient.MatchingFieldsSelector{
+						Selector: fields.SelectorFromSet(fields.Set{
+							"involvedObject.kind": "ByoHost",
+							"involvedObject.name": byoHost.Name,
+						}),
+					},
+				)
+				if err != nil {
+					return nil, err
+				}
+				reasons := make([]string, 0, len(events.Items))
+				for i := range events.Items {
+					if events.Items[i].Source.Component == "hostagent-controller" {
+						reasons = append(reasons, events.Items[i].Reason)
+					}
+				}
+				return reasons, nil
+			}, e2eConfig.GetIntervals("", "wait-controllers")...).Should(ContainElement("BootstrapK8sNodeSucceeded"), "events of ByoHost %s", byoHost.Name)
 		}
 
 		By("Checking the bound hosts hold access to their own Secrets only")
