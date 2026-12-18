@@ -50,7 +50,7 @@ var (
 	hostSubject = subject{
 		user: "byoh:host:tenant-a:h1-abc12",
 		groups: []string{
-			"byoh:hosts",
+			"byoh:hosts:tenant-a",
 			authenticatedGroup,
 		},
 	}
