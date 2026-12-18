@@ -99,7 +99,8 @@ func run(m *testing.M) int {
 }
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
-// later change that tightens the RBAC must keep every row allowed.
+// later change that tightens the RBAC must keep every row allowed. The access
+// comes from the Role the approver creates for the host.
 func TestRBAC_HostKeepsAccess(t *testing.T) {
 	ownHostSelector := &authv1.FieldSelectorAttributes{
 		Requirements: []metav1.FieldSelectorRequirement{
@@ -228,6 +229,24 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 
 	for _, source := range sources {
 		srv := servers[source]
+
+		role, binding := controllers.HostScopedRBAC(identity.HostIdentity{
+			TenantNamespace:    tenantA,
+			NormalizedHostName: "h1",
+			Suffix:             "abc12",
+		})
+		err := srv.createRBAC(t.Context(), role, binding)
+		require.NoError(t, err)
+
+		ownGet := &authv1.ResourceAttributes{
+			Verb:      "get",
+			Group:     byohGroup,
+			Resource:  "byohosts",
+			Namespace: tenantA,
+			Name:      ownHost,
+		}
+		requireAllowedEventually(t, srv, hostSubject, ownGet, true, "authorizer did not see the Role of %s", ownHost)
+
 		for _, tc := range testCases {
 			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
 				got, err := srv.allowed(t.Context(), hostSubject, &tc.attrs)
@@ -395,8 +414,8 @@ func createDeniedHostRBAC(t *testing.T, srv *apiServer, host subject) {
 }
 
 // TestRBAC_HostDeniedRights lists the rights a host must never hold. The
-// identity holds every group of a real certificate, so the rows also cover the
-// cluster-wide bindings of byoh:hosts. A change that adds one of these rights
+// identity holds every group of a real certificate, so the rows also cover any
+// cluster-wide binding of byoh:hosts. A change that adds one of these rights
 // to a shipped file or to the Role of a host fails the matching row.
 func TestRBAC_HostDeniedRights(t *testing.T) {
 	host1 := subject{
@@ -451,6 +470,19 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		},
 		{name: "create serviceaccounts token", attrs: resource("create", "", "serviceaccounts", "token", "")},
 		{name: "list secrets", attrs: resource("list", "", "secrets", "", "")},
+		{name: "get a Secret its Role does not name", attrs: resource("get", "", "secrets", "", "foo")},
+		{
+			name: "get a Secret in kube-system",
+			attrs: authv1.ResourceAttributes{
+				Verb:      "get",
+				Resource:  "secrets",
+				Namespace: "kube-system",
+				Name:      "foo",
+			},
+		},
+		{name: "get the ByoHost of another host", attrs: resource("get", byohGroup, "byohosts", "", otherHost)},
+		{name: "list ByoHosts without a name selector", attrs: resource("list", byohGroup, "byohosts", "", "")},
+		{name: "list the ByoHost of another host", attrs: resource("list", byohGroup, "byohosts", "", otherHost)},
 	}
 
 	for _, source := range sources {
@@ -664,6 +696,29 @@ func TestAPIServer_Apply(t *testing.T) {
 	})
 }
 
+func TestAPIServer_CreateRBAC(t *testing.T) {
+	srv := &apiServer{
+		clients: fake.NewSimpleClientset(),
+	}
+	role, binding := controllers.HostScopedRBAC(identity.HostIdentity{
+		TenantNamespace:    tenantA,
+		NormalizedHostName: "h1",
+		Suffix:             "abc12",
+	})
+
+	err := srv.createRBAC(t.Context(), role, binding)
+	require.NoError(t, err)
+
+	changed := role.DeepCopy()
+	changed.Rules = nil
+	err = srv.createRBAC(t.Context(), changed, binding)
+	require.NoError(t, err)
+
+	got, err := srv.clients.RbacV1().Roles(tenantA).Get(t.Context(), role.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, role.Rules, got.Rules)
+}
+
 func TestAPIServer_Allowed(t *testing.T) {
 	createCSR := authv1.ResourceAttributes{
 		Verb:     "create",
@@ -675,9 +730,6 @@ func TestAPIServer_Allowed(t *testing.T) {
 		Resource:  "secrets",
 		Namespace: tenantA,
 	}
-
-	hostWithoutGroup := hostSubject
-	hostWithoutGroup.groups = []string{"system:authenticated"}
 
 	testCases := []struct {
 		name      string
@@ -714,14 +766,8 @@ func TestAPIServer_Allowed(t *testing.T) {
 			wantAllow: false,
 		},
 		{
-			name:      "byoh:hosts group reads a Secret in tenant-a",
+			name:      "byoh:hosts group alone reads a Secret in tenant-a",
 			subject:   hostSubject,
-			attrs:     getSecret,
-			wantAllow: true,
-		},
-		{
-			name:      "host identity without the byoh:hosts group reads a Secret in tenant-a",
-			subject:   hostWithoutGroup,
 			attrs:     getSecret,
 			wantAllow: false,
 		},
@@ -739,13 +785,16 @@ func TestAPIServer_Allowed(t *testing.T) {
 	}
 }
 
-// tenantGroupSubject returns the identity of a certificate that holds only the
-// group of tenant-a and its own user. A real certificate also holds
-// byoh:hosts, which the cluster-wide binding still matches.
+// tenantGroupSubject returns the identity of a certificate for user with every
+// group the agent requests: byoh:hosts and the group of tenant-a.
 func tenantGroupSubject(user string) subject {
 	return subject{
-		user:   user,
-		groups: []string{identity.TenantGroupPrefix + tenantA, authenticatedGroup},
+		user: user,
+		groups: []string{
+			identity.HostsGroup,
+			identity.TenantGroupPrefix + tenantA,
+			authenticatedGroup,
+		},
 	}
 }
 

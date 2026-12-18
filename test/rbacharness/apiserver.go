@@ -17,6 +17,7 @@ import (
 	authv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -146,17 +147,19 @@ func (s *apiServer) allowed(ctx context.Context, sub subject, attrs *authv1.Reso
 }
 
 // createRBAC creates role and binding in the API server. Use it for the
-// objects the manager creates at runtime, which no shipped file holds.
+// objects the manager creates at runtime, which no shipped file holds. An
+// object that already exists is left as it is, so tests that share a server can
+// each ask for the same host.
 func (s *apiServer) createRBAC(ctx context.Context, role *rbacv1.Role, binding *rbacv1.RoleBinding) error {
 	rbac := s.clients.RbacV1()
 
 	_, err := rbac.Roles(role.Namespace).Create(ctx, role, metav1.CreateOptions{})
-	if err != nil {
+	if err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("create Role %q: %w", role.Name, err)
 	}
 
 	_, err = rbac.RoleBindings(binding.Namespace).Create(ctx, binding, metav1.CreateOptions{})
-	if err != nil {
+	if err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("create RoleBinding %q: %w", binding.Name, err)
 	}
 

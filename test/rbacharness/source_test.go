@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 )
 
 func TestLoadHelmDocs(t *testing.T) {
@@ -93,4 +94,49 @@ func TestLoadDocs_NoRBACDocuments(t *testing.T) {
 	require.NoError(t, err)
 	_, err = loadHelmDocs(chart)
 	require.Error(t, err)
+}
+
+// TestLoadDocs_OmitsRemovedHostObjects checks that the shipped RBAC holds no
+// cluster-wide binding or role that gives every host byohost or Secret access.
+// The chart adds the byoh- prefix that kustomize adds on deploy.
+func TestLoadDocs_OmitsRemovedHostObjects(t *testing.T) {
+	removed := map[rbacSource][]string{
+		sourceKustomize: {
+			"ClusterRoleBinding/secret-reader-clusterrole-binding",
+			"ClusterRoleBinding/byohost-editor-clusterrole-binding",
+			"ClusterRole/secret-reader-clusterrole",
+			"ClusterRole/byohost-editor-role",
+		},
+		sourceHelm: {
+			"ClusterRoleBinding/byoh-secret-reader-clusterrole-binding",
+			"ClusterRoleBinding/byoh-byohost-editor-clusterrole-binding",
+			"ClusterRole/byoh-secret-reader-clusterrole",
+			"ClusterRole/byoh-byohost-editor-role",
+		},
+	}
+
+	for _, source := range sources {
+		t.Run(string(source), func(t *testing.T) {
+			docs, err := loadDocs(source)
+			require.NoError(t, err)
+
+			var present []string
+			for _, doc := range docs {
+				var object struct {
+					Kind     string `json:"kind"`
+					Metadata struct {
+						Name string `json:"name"`
+					} `json:"metadata"`
+				}
+				err := yaml.Unmarshal(doc, &object)
+				require.NoError(t, err)
+				present = append(present, object.Kind+"/"+object.Metadata.Name)
+			}
+
+			require.Contains(t, present, "ClusterRole/"+reissuerRoleNames[source])
+			for _, name := range removed[source] {
+				assert.NotContains(t, present, name)
+			}
+		})
+	}
 }
