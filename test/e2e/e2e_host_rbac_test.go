@@ -410,6 +410,45 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		}
 	})
 
+	It("Should deny a host listing or watching ByoHosts and reaching another host's ByoHost", func() {
+		host, other := onboardHost(), onboardHost()
+		own := host.identity.ByoHostName()
+		otherName := other.identity.ByoHostName()
+		clients := actAs(host)
+
+		byoHostRule := func(verb, namespace, name string) *authorizationv1.ResourceAttributes {
+			return &authorizationv1.ResourceAttributes{
+				Verb:      verb,
+				Group:     "infrastructure.cluster.x-k8s.io",
+				Resource:  "byohosts",
+				Namespace: namespace,
+				Name:      name,
+			}
+		}
+
+		denied := []*authorizationv1.ResourceAttributes{
+			byoHostRule("list", namespace.Name, ""),
+			byoHostRule("watch", namespace.Name, ""),
+			// No cluster-wide grant names a host today. These two rows fail if
+			// one is added.
+			byoHostRule("list", metav1.NamespaceAll, ""),
+			byoHostRule("watch", metav1.NamespaceAll, ""),
+			byoHostRule("get", namespace.Name, otherName),
+			byoHostRule("delete", namespace.Name, otherName),
+		}
+		// Wait until the host may read its own ByoHost, so its Role exists
+		// before the denials are checked.
+		Eventually(func() (bool, error) {
+			return hostAllowed(ctx, clients.Kube, byoHostRule("get", namespace.Name, own))
+		}, intervals...).Should(BeTrue(), "get of the own ByoHost")
+
+		for _, attrs := range denied {
+			allowed, err := hostAllowed(ctx, clients.Kube, attrs)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(allowed).To(BeFalse(), "%s of ByoHosts in namespace %q named %q", attrs.Verb, attrs.Namespace, attrs.Name)
+		}
+	})
+
 	It("Should have the ByoHost webhook cover the status subresource", func() {
 		webhooks, err := kube.AdmissionregistrationV1().ValidatingWebhookConfigurations().List(ctx, metav1.ListOptions{})
 		Expect(err).NotTo(HaveOccurred())
