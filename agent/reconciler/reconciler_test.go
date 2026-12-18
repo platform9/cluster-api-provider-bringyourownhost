@@ -168,7 +168,7 @@ var _ = Describe("Byohost Agent Tests", func() {
 				// assert events
 				events := eventutils.CollectEvents(recorder.Events)
 				Expect(events).Should(ConsistOf([]string{
-					fmt.Sprintf("Warning ReadBootstrapSecretFailed bootstrap secret %s not found", byoHost.Spec.BootstrapSecret.Name),
+					fmt.Sprintf("Warning ReadBootstrapSecretFailed could not read bootstrap secret %s", byoHost.Spec.BootstrapSecret.Name),
 				}))
 			})
 
