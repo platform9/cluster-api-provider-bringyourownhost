@@ -10,6 +10,7 @@ import (
 	"go/build"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -314,6 +315,98 @@ func TestParseCertificateLifetimeSeconds(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, maxCertificateLifetimeSecs)
+		})
+	}
+}
+
+func TestParseCredentialSecretLabels(t *testing.T) {
+	testCases := []struct {
+		name    string
+		input   string
+		want    map[string]string
+		wantErr bool
+	}{
+		{
+			name:    "empty",
+			input:   "",
+			want:    nil,
+			wantErr: false,
+		},
+		{
+			name:    "one prefixed label",
+			input:   "example.test/readable=true",
+			want:    map[string]string{"example.test/readable": "true"},
+			wantErr: false,
+		},
+		{
+			name:  "several labels",
+			input: "example.test/readable=true,team=infra",
+			want: map[string]string{
+				"example.test/readable": "true",
+				"team":                  "infra",
+			},
+			wantErr: false,
+		},
+		{
+			name:    "empty value",
+			input:   "team=",
+			want:    map[string]string{"team": ""},
+			wantErr: false,
+		},
+		{
+			name:    "pair without equals sign",
+			input:   "team",
+			wantErr: true,
+		},
+		{
+			name:    "trailing comma",
+			input:   "team=infra,",
+			wantErr: true,
+		},
+		{
+			name:    "empty key",
+			input:   "=infra",
+			wantErr: true,
+		},
+		{
+			name:    "invalid key",
+			input:   "bad key=infra",
+			wantErr: true,
+		},
+		{
+			name:    "invalid key prefix",
+			input:   "Bad_Prefix/team=infra",
+			wantErr: true,
+		},
+		{
+			name:    "invalid value",
+			input:   "team=not valid!",
+			wantErr: true,
+		},
+		{
+			name:    "value too long",
+			input:   "team=" + strings.Repeat("a", 64),
+			wantErr: true,
+		},
+		{
+			name:    "duplicate key",
+			input:   "team=infra,team=core",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseCredentialSecretLabels(tc.input)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, got)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

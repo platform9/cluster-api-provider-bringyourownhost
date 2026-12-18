@@ -428,6 +428,41 @@ func TestBootstrapKubeconfigReconciler_FreshObject(t *testing.T) {
 	assert.Equal(t, infrastructurev1beta1.BootstrapKubeconfigSpec{HostName: "host-a"}, got.Spec)
 }
 
+func TestBootstrapKubeconfigReconciler_CredentialSecretLabels(t *testing.T) {
+	testCases := []struct {
+		name   string
+		labels map[string]string
+	}{
+		{
+			name:   "no labels configured",
+			labels: nil,
+		},
+		{
+			name: "labels configured",
+			labels: map[string]string{
+				"example.test/readable": "true",
+				"team":                  "infra",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			bk := newBKObject(infrastructurev1beta1.BootstrapKubeconfigSpec{}, &infrastructurev1beta1.BootstrapKubeconfigStatus{})
+			h := newBKHarness(t, "", nil, newBKNamespace(bkTestNamespace, bkTestFQDN), newBKRootCA(), bk)
+			h.reconciler.CredentialSecretLabels = tc.labels
+
+			_, err := h.reconcile(t)
+			require.NoError(t, err)
+
+			credential := &corev1.Secret{}
+			err = h.client.Get(context.Background(), types.NamespacedName{Namespace: h.key.Namespace, Name: h.key.Name + "-cred"}, credential)
+			require.NoError(t, err)
+			assert.Equal(t, tc.labels, credential.Labels)
+		})
+	}
+}
+
 func TestBootstrapKubeconfigReconciler_SecondReconcile(t *testing.T) {
 	bk := newBKObject(infrastructurev1beta1.BootstrapKubeconfigSpec{}, &infrastructurev1beta1.BootstrapKubeconfigStatus{})
 	h := newBKHarness(t, "", nil, newBKNamespace(bkTestNamespace, bkTestFQDN), newBKRootCA(), bk)
