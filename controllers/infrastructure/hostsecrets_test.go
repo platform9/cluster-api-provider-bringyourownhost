@@ -130,7 +130,7 @@ func TestSetHostSecretAccess(t *testing.T) {
 		err = c.Get(t.Context(), roleKey, got)
 		require.NoError(t, err)
 		assert.Equal(t, HostSecretRules(role.Rules, names), got.Rules)
-		assert.Len(t, got.Rules, 3)
+		assert.Len(t, got.Rules, 5)
 	})
 
 	t.Run("empties the Secret rule when no names are left", func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestSetHostSecretAccess(t *testing.T) {
 		got := &rbacv1.Role{}
 		err = c.Get(t.Context(), roleKey, got)
 		require.NoError(t, err)
-		assert.Equal(t, role.Rules[:2], got.Rules)
+		assert.Equal(t, role.Rules[:4], got.Rules)
 	})
 
 	t.Run("does not write when the Role is current", func(t *testing.T) {

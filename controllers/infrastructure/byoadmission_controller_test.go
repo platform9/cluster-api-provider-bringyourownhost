@@ -1546,6 +1546,16 @@ func wantHostRole() *rbacv1.Role {
 				ResourceNames: []string{"worker-1-a1b2c"},
 				Verbs:         []string{"get", "patch", "update"},
 			},
+			{
+				APIGroups: []string{"infrastructure.cluster.x-k8s.io"},
+				Resources: []string{"byohosts"},
+				Verbs:     []string{"create"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"events"},
+				Verbs:     []string{"create", "patch"},
+			},
 		},
 	}
 }
@@ -1726,7 +1736,7 @@ func TestByoAdmissionReconciler_Reconcile_HostRBAC(t *testing.T) {
 		err = cl.Get(t.Context(), key, role)
 		require.NoError(t, err)
 		assert.Equal(t, "999", role.ResourceVersion)
-		assert.Len(t, role.Rules, 3)
+		assert.Len(t, role.Rules, 5)
 		assert.Equal(t, 0, writes)
 	})
 }
@@ -1890,4 +1900,69 @@ func TestAdmissionHostRBAC_ByoHostLookupFails(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Empty(t, conditions, "no approval without the Role")
+}
+
+func TestHostScopedRBAC(t *testing.T) {
+	testCases := []struct {
+		name     string
+		host     identity.HostIdentity
+		wantName string
+		wantHost string
+	}{
+		{
+			name: "host in tenant-a",
+			host: identity.HostIdentity{
+				TenantNamespace:    "tenant-a",
+				NormalizedHostName: "h1",
+				Suffix:             "abc12",
+			},
+			wantName: "byoh-host-h1-abc12",
+			wantHost: "h1-abc12",
+		},
+		{
+			name: "host in tenant-b",
+			host: identity.HostIdentity{
+				TenantNamespace:    "tenant-b",
+				NormalizedHostName: "worker-1",
+				Suffix:             "a1b2c",
+			},
+			wantName: "byoh-host-worker-1-a1b2c",
+			wantHost: "worker-1-a1b2c",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			role, _ := controllers.HostScopedRBAC(tc.host)
+
+			assert.Equal(t, tc.wantName, role.Name)
+			assert.Equal(t, tc.host.TenantNamespace, role.Namespace)
+
+			wantRules := []rbacv1.PolicyRule{
+				{
+					APIGroups:     []string{"infrastructure.cluster.x-k8s.io"},
+					Resources:     []string{"byohosts"},
+					ResourceNames: []string{tc.wantHost},
+					Verbs:         []string{"get", "list", "watch", "update", "patch", "delete"},
+				},
+				{
+					APIGroups:     []string{"infrastructure.cluster.x-k8s.io"},
+					Resources:     []string{"byohosts/status"},
+					ResourceNames: []string{tc.wantHost},
+					Verbs:         []string{"get", "patch", "update"},
+				},
+				{
+					APIGroups: []string{"infrastructure.cluster.x-k8s.io"},
+					Resources: []string{"byohosts"},
+					Verbs:     []string{"create"},
+				},
+				{
+					APIGroups: []string{""},
+					Resources: []string{"events"},
+					Verbs:     []string{"create", "patch"},
+				},
+			}
+			assert.Equal(t, wantRules, role.Rules)
+		})
+	}
 }
