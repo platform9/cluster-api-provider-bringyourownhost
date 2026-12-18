@@ -23,9 +23,9 @@ import (
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 
 	clusterutilv1 "sigs.k8s.io/cluster-api/util"
-	"sigs.k8s.io/cluster-api/util/annotations"
-	conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
+	v1beta1conditions "sigs.k8s.io/cluster-api/util/conditions/deprecated/v1beta1"
 	"sigs.k8s.io/cluster-api/util/patch"
+	"sigs.k8s.io/cluster-api/util/paused"
 )
 
 // DefaultAPIEndpointPort default port for the API endpoint
@@ -71,13 +71,9 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		logger.Info("Waiting for Cluster Controller to set OwnerRef on ByoCluster")
 		return reconcile.Result{}, nil
 	}
-	if annotations.IsPaused(cluster, byoCluster) {
-		logger.V(4).Info("ByoCluster %s/%s linked to a cluster that is paused",
-			byoCluster.Namespace, byoCluster.Name)
-		return reconcile.Result{}, nil
-	}
 
-	// Create the patch helper.
+	// Create the patch helper before EnsurePausedCondition, which may update the
+	// Paused condition in memory without patching it.
 	patchHelper, err := patch.NewHelper(byoCluster, r.Client)
 	if err != nil {
 		return reconcile.Result{}, errors.Wrapf(
@@ -88,16 +84,27 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			byoCluster.Name)
 	}
 
+	// The requeue result is ignored so this reconcile proceeds once unpaused.
+	isPaused, _, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, byoCluster)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+
 	// Always issue a patch when exiting this function so changes to the
 	// resource are patched back to the API server.
 	defer func() {
-		if err := patchByoCluster(ctx, patchHelper, byoCluster); err != nil {
+		if err := patchByoCluster(ctx, patchHelper, byoCluster, isPaused); err != nil {
 			logger.Error(err, "failed to patch ByoCluster")
 			if reterr == nil {
 				reterr = err
 			}
 		}
 	}()
+
+	if isPaused {
+		logger.V(4).Info("ByoCluster or linked Cluster is paused")
+		return reconcile.Result{}, nil
+	}
 
 	// Handle deleted clusters
 	if !byoCluster.DeletionTimestamp.IsZero() {
@@ -108,12 +115,16 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	return r.reconcileNormal(ctx, byoCluster)
 }
 
-func patchByoCluster(ctx context.Context, patchHelper *patch.Helper, byoCluster *infrav1.ByoCluster) error {
-	// Always update the readyCondition by summarizing the state of other conditions.
-	// A step counter is added to represent progress during the provisioning process (instead we are hiding it during the deletion process).
-	conditions.SetSummary(byoCluster,
-		conditions.WithStepCounterIf(byoCluster.DeletionTimestamp.IsZero()),
-	)
+func patchByoCluster(ctx context.Context, patchHelper *patch.Helper, byoCluster *infrav1.ByoCluster, isPaused bool) error {
+	// A paused ByoCluster keeps the conditions it had before it was paused.
+	if !isPaused {
+		// Always update the readyCondition by summarizing the state of other conditions.
+		// A step counter is added to represent progress during the provisioning process (instead we are hiding it during the deletion process).
+		v1beta1conditions.SetSummary(byoCluster,
+			v1beta1conditions.WithStepCounterIf(byoCluster.DeletionTimestamp.IsZero()),
+		)
+		setByoClusterReady(byoCluster)
+	}
 
 	// Patch the object, ignoring conflicts on the conditions owned by this controller.
 	return patchHelper.Patch(
@@ -121,6 +132,10 @@ func patchByoCluster(ctx context.Context, patchHelper *patch.Helper, byoCluster 
 		byoCluster,
 		patch.WithOwnedV1Beta1Conditions{Conditions: []clusterv1.ConditionType{
 			clusterv1.ReadyV1Beta1Condition,
+		}},
+		patch.WithOwnedConditions{Conditions: []string{
+			clusterv1.ReadyCondition,
+			clusterv1.PausedCondition,
 		}},
 	)
 }

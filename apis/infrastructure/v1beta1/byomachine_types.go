@@ -83,6 +83,21 @@ type ByoMachineStatus struct {
 	// Conditions defines current service state of the BYOMachine.
 	// +optional
 	Conditions clusterv1.Conditions `json:"conditions,omitempty"`
+
+	// V1Beta2 groups the status fields that Cluster API reads under the v1beta2 contract.
+	// +optional
+	V1Beta2 *ByoMachineV1Beta2Status `json:"v1beta2,omitempty"`
+}
+
+// ByoMachineV1Beta2Status groups the status fields that Cluster API reads under the v1beta2 contract.
+type ByoMachineV1Beta2Status struct {
+	// Conditions represents the observations of a ByoMachine's current state.
+	// Known condition types are Ready and Paused.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=32
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 //+kubebuilder:object:root=true
@@ -111,12 +126,28 @@ func init() {
 	SchemeBuilder.Register(&ByoMachine{}, &ByoMachineList{})
 }
 
-// GetConditions returns the conditions of ByoMachine status
+// GetV1Beta1Conditions returns the conditions of ByoMachine status
 func (byoMachine *ByoMachine) GetV1Beta1Conditions() clusterv1.Conditions {
 	return byoMachine.Status.Conditions
 }
 
-// SetConditions sets the conditions of ByoMachine status
+// SetV1Beta1Conditions sets the conditions of ByoMachine status
 func (byoMachine *ByoMachine) SetV1Beta1Conditions(conditions clusterv1.Conditions) {
 	byoMachine.Status.Conditions = conditions
+}
+
+// GetConditions returns the v1beta2 conditions of the ByoMachine.
+func (byoMachine *ByoMachine) GetConditions() []metav1.Condition {
+	if byoMachine.Status.V1Beta2 == nil {
+		return nil
+	}
+	return byoMachine.Status.V1Beta2.Conditions
+}
+
+// SetConditions sets the v1beta2 conditions of the ByoMachine.
+func (byoMachine *ByoMachine) SetConditions(conditions []metav1.Condition) {
+	if byoMachine.Status.V1Beta2 == nil {
+		byoMachine.Status.V1Beta2 = &ByoMachineV1Beta2Status{}
+	}
+	byoMachine.Status.V1Beta2.Conditions = conditions
 }

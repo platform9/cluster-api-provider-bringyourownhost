@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackpal/gateway"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
-	"github.com/jackpal/gateway"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gexec"
