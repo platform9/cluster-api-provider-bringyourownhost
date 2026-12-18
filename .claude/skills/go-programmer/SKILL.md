@@ -163,7 +163,7 @@ for _, tc := range testCases {
 }
 ```
 
-Table cases: a case struct with more than two fields goes on multiple lines, one field per line. Two fields may stay on one line.
+Table cases: a case struct with two or more fields goes on multiple lines, one field per line.
 
 Field names in struct literals are lower-case Go identifiers (`name`, `input`, `want`) — not quoted JSON-style keys.
 
