@@ -22,6 +22,7 @@ import (
 	admissionv1beta1 "k8s.io/api/admission/v1beta1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientset "k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	authorizationclient "k8s.io/client-go/kubernetes/typed/authorization/v1"
@@ -57,6 +58,7 @@ var (
 	bootstrapAPIServerURL        string
 	customerFQDNLabel            string
 	tenantRevokedAnnotation      string
+	credentialSecretLabels       map[string]string
 	bootstrapAPIServerHostTmpl   string
 	maxCertificateLifetimeSecs   int = 86400 * 365 //nolint:mnd // one year in seconds, the lifetime the host agent requests by default
 )
@@ -92,6 +94,10 @@ type controllerOptions struct {
 	// tenantRevokedAnnotation is the key of the Namespace annotation that
 	// marks a revoked tenant. When empty, the approver does not check it.
 	tenantRevokedAnnotation string
+
+	// credentialSecretLabels are the labels set on every BootstrapKubeconfig
+	// credential Secret. Nil sets none.
+	credentialSecretLabels map[string]string
 
 	// maxCertificateLifetimeSeconds is the longest certificate lifetime the
 	// CSR approver accepts.
@@ -130,6 +136,36 @@ func parseCertificateLifetimeSeconds(value string) error {
 	return nil
 }
 
+// parseCredentialSecretLabels parses the value of --credential-secret-labels,
+// a comma-separated list of key=value pairs. An empty value means no labels.
+func parseCredentialSecretLabels(value string) (map[string]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+
+	labels := map[string]string{}
+	for pair := range strings.SplitSeq(value, ",") {
+		key, val, found := strings.Cut(pair, "=")
+		if !found {
+			return nil, fmt.Errorf("label %q is not in the form key=value", pair)
+		}
+		keyErrs := validation.IsQualifiedName(key)
+		if len(keyErrs) > 0 {
+			return nil, fmt.Errorf("invalid label key %q: %s", key, strings.Join(keyErrs, "; "))
+		}
+		valErrs := validation.IsValidLabelValue(val)
+		if len(valErrs) > 0 {
+			return nil, fmt.Errorf("invalid value %q for label %q: %s", val, key, strings.Join(valErrs, "; "))
+		}
+		if _, dup := labels[key]; dup {
+			return nil, fmt.Errorf("label %q is set more than once", key)
+		}
+		labels[key] = val
+	}
+
+	return labels, nil
+}
+
 func init() {
 	klog.InitFlags(nil)
 	// clear any discard loggers set by dependecies
@@ -155,6 +191,16 @@ func setFlags() {
 		"The key of the Namespace label that holds the customer FQDN, used to derive the apiserver URL. When empty, no URL is derived.")
 	flag.StringVar(&tenantRevokedAnnotation, "tenant-revoked-annotation", "",
 		"The key of the Namespace annotation that marks a tenant as revoked. The CSR approver denies requests of a revoked tenant: one whose Namespace has the annotation with any value other than \"false\". If the approver cannot read the Namespace, it retries and denies nothing. When the key is empty, the Namespace is not checked.")
+	flag.Func("credential-secret-labels",
+		"Labels set on every BootstrapKubeconfig credential Secret the controller creates, as key=value[,key=value]. When empty, no labels are added.",
+		func(value string) error {
+			labels, err := parseCredentialSecretLabels(value)
+			if err != nil {
+				return err
+			}
+			credentialSecretLabels = labels
+			return nil
+		})
 	flag.StringVar(&bootstrapAPIServerHostTmpl, "bootstrap-apiserver-host-template", defaultBootstrapAPIServerHostTemplate,
 		"The host of the apiserver URL derived for a BootstrapKubeconfig, with {customerFqdn} standing for the customer FQDN. A host only: no scheme, port or path.")
 	flag.Func("max-certificate-lifetime-seconds",
@@ -262,13 +308,14 @@ func setupControllers(ctx context.Context, mgr ctrl.Manager, opts *controllerOpt
 	}})
 
 	if err := (&byohcontrollers.BootstrapKubeconfigReconciler{
-		Client:                mgr.GetClient(),
-		APIReader:             mgr.GetAPIReader(),
-		Scheme:                mgr.GetScheme(),
-		Recorder:              mgr.GetEventRecorderFor("bootstrapkubeconfig-controller"),
-		APIServerURL:          opts.bootstrapAPIServerURL,
-		CustomerFQDNLabel:     opts.customerFQDNLabel,
-		APIServerHostTemplate: opts.bootstrapAPIServerHostTemplate,
+		Client:                 mgr.GetClient(),
+		APIReader:              mgr.GetAPIReader(),
+		Scheme:                 mgr.GetScheme(),
+		Recorder:               mgr.GetEventRecorderFor("bootstrapkubeconfig-controller"),
+		APIServerURL:           opts.bootstrapAPIServerURL,
+		CustomerFQDNLabel:      opts.customerFQDNLabel,
+		CredentialSecretLabels: opts.credentialSecretLabels,
+		APIServerHostTemplate:  opts.bootstrapAPIServerHostTemplate,
 	}).SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("create BootstrapKubeconfig controller: %w", err)
 	}
@@ -312,6 +359,7 @@ func main() {
 		bootstrapAPIServerURL:          bootstrapAPIServerURL,
 		customerFQDNLabel:              customerFQDNLabel,
 		tenantRevokedAnnotation:        tenantRevokedAnnotation,
+		credentialSecretLabels:         credentialSecretLabels,
 		bootstrapAPIServerHostTemplate: bootstrapAPIServerHostTmpl,
 		subjectAccessReviews:           clientset.NewForConfigOrDie(mgr.GetConfig()).AuthorizationV1().SubjectAccessReviews(),
 		// Set 'BYOH_SKIP_KERNEL_MODULE_CLEANUP=enable' to skip unloading overlay/br_netfilter kernel

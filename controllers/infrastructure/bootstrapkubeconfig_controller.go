@@ -88,6 +88,10 @@ type BootstrapKubeconfigReconciler struct {
 	// customer FQDN. When empty, no URL is derived.
 	CustomerFQDNLabel string
 
+	// CredentialSecretLabels are set on every credential Secret this
+	// reconciler creates, so other components can select them.
+	CredentialSecretLabels map[string]string
+
 	// APIServerHostTemplate is the apiserver host for derived URLs, with
 	// {customerFqdn} standing for the customer FQDN.
 	APIServerHostTemplate string
@@ -401,6 +405,8 @@ func (r *BootstrapKubeconfigReconciler) credentialSecret(bootstrapKubeconfig *in
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      bootstrapKubeconfig.Name + credentialSecretSuffix,
 			Namespace: bootstrapKubeconfig.Namespace,
+			// Cloned so no two Secrets share the reconciler's map.
+			Labels: maps.Clone(r.CredentialSecretLabels),
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{
