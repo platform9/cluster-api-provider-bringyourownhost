@@ -70,6 +70,11 @@ const (
 	KubeadmResetCommand = "kubeadm reset --force"
 )
 
+var (
+	// errAgentUpgradeFailed wraps failures reported on AgentUpgradeSucceeded.
+	errAgentUpgradeFailed = errors.New("agent upgrade failed")
+)
+
 // Reconcile handles events for the ByoHost that is registered by this agent process
 func (r *HostReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
 	logger := ctrl.LoggerFrom(ctx)
@@ -142,7 +147,11 @@ func (r *HostReconciler) reconcileNormal(ctx context.Context, byoHost *infrastru
 	}
 
 	if err := r.executeAgentUpgrade(ctx, byoHost); err != nil {
-		return ctrl.Result{}, err
+		if !errors.Is(err, errAgentUpgradeFailed) {
+			return ctrl.Result{}, err
+		}
+		// An upgrade failure doesn't block the rest of the reconcile.
+		logger.Error(err, "continuing reconcile after agent upgrade failure")
 	}
 
 	if byoHost.Status.MachineRef == nil {
@@ -276,6 +285,12 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 		// re-execs and never returns, so convergence is only ever observed
 		// on the tick after.
 		conditions.MarkTrue(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded)
+		byoHost.Status.FailedAgentUpgrade = nil
+		return nil
+	}
+	if desiredAgent.SameAssignment(byoHost.Status.FailedAgentUpgrade) {
+		// Already failed; only a new assignment is tried.
+		logger.V(4).Info("skipping agent upgrade that already failed", "version", desiredAgent.Version)
 		return nil
 	}
 	if desiredAgent.PackageURL == "" {
@@ -296,7 +311,7 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 
 	installCmd, err := agentPackageInstallCommand(family, artifactPath)
 	if err != nil {
-		return r.failAgentUpgrade(ctx, byoHost, err, "invalid agent upgrade package bundle",
+		return r.failAgentUpgrade(byoHost, err, "invalid agent upgrade package bundle",
 			"PackageBundleInvalid", infrastructurev1beta1.PackageBundleInvalidReason)
 	}
 
@@ -305,7 +320,7 @@ func (r *HostReconciler) executeAgentUpgrade(ctx context.Context, byoHost *infra
 	// process's shutdown cancel the install (installCmd also runs it outside
 	// the agent's cgroup).
 	if err = r.CmdRunner.RunCmd(context.WithoutCancel(ctx), installCmd); err != nil {
-		return r.failAgentUpgrade(ctx, byoHost, err, "error installing agent upgrade package",
+		return r.failAgentUpgrade(byoHost, err, "error installing agent upgrade package",
 			"PackageInstallFailed", infrastructurev1beta1.PackageInstallFailedReason)
 	}
 
@@ -322,34 +337,40 @@ func (r *HostReconciler) fetchAgentUpgradePackage(ctx context.Context, byoHost *
 
 	logger.Info("pulling agent upgrade package", "ref", byoHost.Spec.DesiredAgent.PackageURL)
 	if err = r.PackagePull(ctx, byoHost.Spec.DesiredAgent.PackageURL, destDir); err != nil {
-		return "", "", r.failAgentUpgrade(ctx, byoHost, err, "error pulling agent upgrade package",
+		// May be temporary: not recorded, so the next tick retries.
+		return "", "", r.reportAgentUpgradeFailure(byoHost, err, "error pulling agent upgrade package",
 			"AgentPackagePullFailed", infrastructurev1beta1.AgentPackagePullFailedReason)
 	}
 
 	family = registration.GetOSFamily(r.LookPath)
 	artifactPath, err = findPackageArtifact(destDir, family)
 	if err != nil {
-		return "", "", r.failAgentUpgrade(ctx, byoHost, err, "invalid agent upgrade package bundle",
+		return "", "", r.failAgentUpgrade(byoHost, err, "invalid agent upgrade package bundle",
 			"PackageBundleInvalid", infrastructurev1beta1.PackageBundleInvalidReason)
 	}
 
 	if byoHost.Spec.DesiredAgent.PackageChecksum != "" {
 		if err = verifyChecksum(artifactPath, byoHost.Spec.DesiredAgent.PackageChecksum); err != nil {
-			return "", "", r.failAgentUpgrade(ctx, byoHost, err, "agent upgrade package checksum mismatch",
+			return "", "", r.failAgentUpgrade(byoHost, err, "agent upgrade package checksum mismatch",
 				"PackageChecksumMismatch", infrastructurev1beta1.PackageChecksumMismatchReason)
 		}
 	}
 	return artifactPath, family, nil
 }
 
-// failAgentUpgrade is the shared failure tail for every executeAgentUpgrade
-// branch. Always returns err unchanged, so callers can `return
-// r.failAgentUpgrade(...)` directly.
-func (r *HostReconciler) failAgentUpgrade(ctx context.Context, byoHost *infrastructurev1beta1.ByoHost, err error, logMsg, eventReason, conditionReason string) error {
-	ctrl.LoggerFrom(ctx).Error(err, logMsg)
-	r.Recorder.Event(byoHost, corev1.EventTypeWarning, eventReason, logMsg)
+// failAgentUpgrade reports a failure a retry won't fix and records the
+// assignment so it isn't tried again.
+func (r *HostReconciler) failAgentUpgrade(byoHost *infrastructurev1beta1.ByoHost, err error, msg, eventReason, conditionReason string) error {
+	byoHost.Status.FailedAgentUpgrade = byoHost.Spec.DesiredAgent.DeepCopy()
+	return r.reportAgentUpgradeFailure(byoHost, err, msg, eventReason, conditionReason)
+}
+
+// reportAgentUpgradeFailure reports err as an event and on AgentUpgradeSucceeded,
+// and returns it wrapped in errAgentUpgradeFailed.
+func (r *HostReconciler) reportAgentUpgradeFailure(byoHost *infrastructurev1beta1.ByoHost, err error, msg, eventReason, conditionReason string) error {
+	r.Recorder.Event(byoHost, corev1.EventTypeWarning, eventReason, msg)
 	conditions.MarkFalse(byoHost, infrastructurev1beta1.AgentUpgradeSucceeded, conditionReason, clusterv1.ConditionSeverityWarning, "")
-	return err
+	return fmt.Errorf("%w: %s: %w", errAgentUpgradeFailed, msg, err)
 }
 
 // findPackageArtifact returns the single *.deb (family ==

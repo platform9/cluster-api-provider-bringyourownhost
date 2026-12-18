@@ -5,12 +5,16 @@ package v1beta1_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	celtest "k8s.io/apiextensions-apiserver/pkg/test"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 )
 
 const byoHostCRDPath = "../../../config/crd/bases/infrastructure.cluster.x-k8s.io_byohosts.yaml"
@@ -93,6 +97,83 @@ func TestByoHostSpec_IdentityImmutable(t *testing.T) {
 			}
 			require.Len(t, errs, 1)
 			assert.Contains(t, errs[0].Error(), wantMessage)
+		})
+	}
+}
+
+func TestDesiredAgentSpec_SameAssignment(t *testing.T) {
+	base := &v1beta1.DesiredAgentSpec{
+		Version:         "v2",
+		PackageURL:      "registry.example.com/agent:v2",
+		PackageChecksum: "sha256:abc",
+		AssignedAt:      metav1.NewTime(time.Unix(1000, 0)),
+		RolloutUID:      "rollout-a",
+	}
+	with := func(mutate func(*v1beta1.DesiredAgentSpec)) *v1beta1.DesiredAgentSpec {
+		d := base.DeepCopy()
+		mutate(d)
+		return d
+	}
+	testCases := []struct {
+		name  string
+		d     *v1beta1.DesiredAgentSpec
+		other *v1beta1.DesiredAgentSpec
+		want  bool
+	}{
+		{
+			name:  "identical",
+			d:     base,
+			other: base.DeepCopy(),
+			want:  true,
+		},
+		{
+			name:  "different version",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.Version = "v3" }),
+			want:  false,
+		},
+		{
+			name:  "different packageURL",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.PackageURL = "registry.example.com/other:v2" }),
+			want:  false,
+		},
+		{
+			name:  "different packageChecksum",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.PackageChecksum = "sha256:def" }),
+			want:  false,
+		},
+		{
+			name:  "different assignedAt",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.AssignedAt = metav1.NewTime(time.Unix(2000, 0)) }),
+			want:  false,
+		},
+		{
+			name:  "different rolloutUID",
+			d:     base,
+			other: with(func(d *v1beta1.DesiredAgentSpec) { d.RolloutUID = "rollout-b" }),
+			want:  false,
+		},
+		{
+			name:  "nil receiver",
+			d:     nil,
+			other: base,
+			want:  false,
+		},
+		{
+			name:  "nil other",
+			d:     base,
+			other: nil,
+			want:  false,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.d.SameAssignment(tc.other)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
