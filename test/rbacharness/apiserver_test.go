@@ -122,7 +122,6 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 				Group:     byohGroup,
 				Resource:  "byohosts",
 				Namespace: tenantA,
-				Name:      ownHost,
 			},
 		},
 		{
@@ -813,6 +812,13 @@ func TestRBAC_HostScopedRole(t *testing.T) {
 			Name:      name,
 		}
 	}
+	event := func(verb, namespace string) authv1.ResourceAttributes {
+		return authv1.ResourceAttributes{
+			Verb:      verb,
+			Resource:  "events",
+			Namespace: namespace,
+		}
+	}
 	status := func(verb, name string) authv1.ResourceAttributes {
 		attrs := byohost(verb, tenantA, name)
 		attrs.Subresource = "status"
@@ -931,6 +937,42 @@ func TestRBAC_HostScopedRole(t *testing.T) {
 			name:    "host 1 gets its own name in tenant-b",
 			subject: host1,
 			attrs:   byohost("get", tenantB, ownHost),
+			want:    false,
+		},
+		{
+			name:    "host 1 creates a ByoHost in tenant-a",
+			subject: host1,
+			attrs:   byohost("create", tenantA, ""),
+			want:    true,
+		},
+		{
+			name:    "host 1 creates a ByoHost in tenant-b",
+			subject: host1,
+			attrs:   byohost("create", tenantB, ""),
+			want:    false,
+		},
+		{
+			name:    "host 1 creates an Event in tenant-a",
+			subject: host1,
+			attrs:   event("create", tenantA),
+			want:    true,
+		},
+		{
+			name:    "host 1 patches an Event in tenant-a",
+			subject: host1,
+			attrs:   event("patch", tenantA),
+			want:    true,
+		},
+		{
+			name:    "host 1 creates an Event in tenant-b",
+			subject: host1,
+			attrs:   event("create", tenantB),
+			want:    false,
+		},
+		{
+			name:    "host 1 patches an Event in tenant-b",
+			subject: host1,
+			attrs:   event("patch", tenantB),
 			want:    false,
 		},
 	}

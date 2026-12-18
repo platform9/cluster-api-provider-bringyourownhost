@@ -20,8 +20,10 @@ import (
 )
 
 const (
-	verbGet         = "get"
-	secretsResource = "secrets"
+	verbGet          = "get"
+	verbPatch        = "patch"
+	byoHostsResource = "byohosts"
+	secretsResource  = "secrets"
 )
 
 // HostSecretRules returns rules with the rule on core Secrets replaced by one

@@ -316,9 +316,11 @@ func hostRBACName(byoHostName string) string {
 }
 
 // HostScopedRBAC returns the Role and RoleBinding that let the certificate
-// user of host act on its own ByoHost and no other. The RoleBinding names the
-// user, not the tenant group, because every host of the tenant is in that
-// group.
+// user of host act on its own ByoHost and no other. The Role also lets the host
+// create its ByoHost and record events. A create request has no object name when
+// it is authorized, so those two rules cannot be scoped by name and the ByoHost
+// webhook holds the own-name check. The RoleBinding names the user, not the
+// tenant group, because every host of the tenant is in that group.
 func HostScopedRBAC(host identity.HostIdentity) (*rbacv1.Role, *rbacv1.RoleBinding) {
 	name := hostRBACName(host.ByoHostName())
 	byoHostName := host.ByoHostName()
@@ -333,15 +335,25 @@ func HostScopedRBAC(host identity.HostIdentity) (*rbacv1.Role, *rbacv1.RoleBindi
 		Rules: []rbacv1.PolicyRule{
 			{
 				APIGroups:     []string{group},
-				Resources:     []string{"byohosts"},
+				Resources:     []string{byoHostsResource},
 				ResourceNames: []string{byoHostName},
-				Verbs:         []string{verbGet, "list", "watch", "update", "patch", "delete"},
+				Verbs:         []string{verbGet, "list", "watch", "update", verbPatch, "delete"},
 			},
 			{
 				APIGroups:     []string{group},
 				Resources:     []string{"byohosts/status"},
 				ResourceNames: []string{byoHostName},
-				Verbs:         []string{verbGet, "patch", "update"},
+				Verbs:         []string{verbGet, verbPatch, "update"},
+			},
+			{
+				APIGroups: []string{group},
+				Resources: []string{byoHostsResource},
+				Verbs:     []string{"create"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"events"},
+				Verbs:     []string{"create", verbPatch},
 			},
 		},
 	}
