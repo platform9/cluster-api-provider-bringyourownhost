@@ -169,8 +169,47 @@ jobs:
       if: ${{ github.event_name == 'workflow_dispatch' }}
       run: make build-host-agent-deb
 
+    # A published bundle cannot prove a change under installer/bundle_builder, so that change
+    # builds the bundles locally. So does any run whose diff cannot be computed.
+    - name: Detect bundle builder changes
+      id: bundle-builder
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE_SHA: ${{ github.event.before }}
+        PUSH_SHA: ${{ github.sha }}
+      run: |
+        set -Eeuo pipefail
+        zero_sha=0000000000000000000000000000000000000000
+        base=""
+        head=""
+        case "$EVENT_NAME" in
+          pull_request)
+            base=$PR_BASE_SHA
+            head=$PR_HEAD_SHA
+            ;;
+          push)
+            base=$PUSH_BEFORE_SHA
+            head=$PUSH_SHA
+            ;;
+        esac
+
+        changed=true
+        if [[ -n "$base" && "$base" != "$zero_sha" ]]; then
+          if files=$(git diff --name-only "${base}...${head}" -- installer/bundle_builder); then
+            if [[ -z "$files" ]]; then
+              changed=false
+            fi
+          fi
+        fi
+        echo "bundle_builder_changed=${changed}"
+        echo "bundle_builder_changed=${changed}" >> "$GITHUB_OUTPUT"
+
     - name: Run e2e tests
       env:
+        # Empty: the suite builds the bundles locally.
+        BUNDLE_REPO_OVERRIDE: ${{ steps.bundle-builder.outputs.bundle_builder_changed == 'false' && 'quay.io/platform9' || '' }}
         SKIP_BUILD: ${{ github.event_name != 'workflow_dispatch' && '1' || '' }}
         # KUBERNETES_VERSION overrides test/e2e/config/provider.yaml, and so would an empty value, so every cell sets a value.
         E2E_UBUNTU_VERSION: ${{ matrix.ubuntu }}
