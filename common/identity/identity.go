@@ -21,14 +21,10 @@ import (
 const Prefix = "byoh:host:"
 
 const (
-	// HostsGroup is the RBAC group of every host. It comes from the
-	// organization every host certificate has.
-	HostsGroup = "byoh:hosts"
-
 	// TenantGroupPrefix is followed by the tenant namespace to name the RBAC
-	// group of the hosts in that tenant. It comes from the tenant organization
-	// of a host certificate.
-	TenantGroupPrefix = HostsGroup + ":"
+	// group of the hosts in that tenant. It comes from the organization of a
+	// host certificate.
+	TenantGroupPrefix = "byoh:hosts:"
 
 	// TenantLabel is the label the manager sets on the objects it creates for
 	// one host. Its value is the tenant namespace, so the objects of every
@@ -57,21 +53,18 @@ type HostIdentity struct {
 	Suffix string
 }
 
-// Organization returns the organizations of a host certificate in the tenant
-// namespace: HostsGroup and the tenant group name. The agent requests this
-// set and the approver requires it.
+// Organization returns the organization of a host certificate in the tenant
+// namespace: the tenant group name only. The agent requests it and the approver
+// requires it.
 func Organization(tenantNamespace string) []string {
-	return []string{HostsGroup, TenantGroupPrefix + tenantNamespace}
+	return []string{TenantGroupPrefix + tenantNamespace}
 }
 
-// HasOrganization reports whether organization is exactly the set
-// Organization returns for the tenant namespace, in any order. The set has two
-// entries, so organizations with both of them and the same length have no
-// duplicate and no extra entry.
+// HasOrganization reports whether organization is exactly the one entry
+// Organization returns for the tenant namespace. A duplicate or an extra entry
+// makes it false.
 func HasOrganization(organization []string, tenantNamespace string) bool {
-	want := Organization(tenantNamespace)
-
-	return len(organization) == len(want) && slices.Contains(organization, want[0]) && slices.Contains(organization, want[1])
+	return slices.Equal(organization, Organization(tenantNamespace))
 }
 
 // HasPrefix reports whether s starts with Prefix, which is true of every host
