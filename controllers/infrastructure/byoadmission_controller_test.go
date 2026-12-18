@@ -78,9 +78,9 @@ func admissionBootstrapKubeconfig(name, namespace, tokenID string) *infrastructu
 func admissionCSR(t *testing.T, username, cn string) *certv1.CertificateSigningRequest {
 	t.Helper()
 
-	csr, err := builder.CertificateSigningRequest(admissionCSRName, cn, "byoh:hosts", 2048).WithUsername(username).Build()
+	csr, err := builder.CertificateSigningRequest(admissionCSRName, cn, "byoh:hosts:tenant-a", 2048).WithUsername(username).Build()
 	require.NoError(t, err)
-	csr.Spec.Request = certificateRequestPEM(t, cn, []string{"byoh:hosts", "byoh:hosts:tenant-a"})
+	csr.Spec.Request = certificateRequestPEM(t, cn, []string{"byoh:hosts:tenant-a"})
 	csr.Spec.Groups = []string{"system:bootstrappers", "system:bootstrappers:byoh", "system:authenticated"}
 	csr.Spec.ExpirationSeconds = ptr.To(int32(admissionMaxLifetime))
 
@@ -492,7 +492,7 @@ func TestByoAdmissionReconciler_Reconcile_Organization(t *testing.T) {
 			Type:    certv1.CertificateDenied,
 			Status:  corev1.ConditionTrue,
 			Reason:  "DeniedByByoAdmissionController",
-			Message: "organization must be exactly [byoh:hosts byoh:hosts:tenant-a] in any order, got " + got,
+			Message: "organization must be exactly [byoh:hosts:tenant-a], got " + got,
 		}
 	}
 
@@ -502,17 +502,22 @@ func TestByoAdmissionReconciler_Reconcile_Organization(t *testing.T) {
 		wantConditions []certv1.CertificateSigningRequestCondition
 	}{
 		{
-			name:           "hosts group and tenant group",
-			organization:   []string{"byoh:hosts", "byoh:hosts:tenant-a"},
+			name:           "tenant group",
+			organization:   []string{"byoh:hosts:tenant-a"},
 			wantConditions: []certv1.CertificateSigningRequestCondition{approved},
 		},
 		{
-			name:           "tenant group of another tenant",
-			organization:   []string{"byoh:hosts", "byoh:hosts:tenant-b"},
-			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts byoh:hosts:tenant-b]")},
+			name:           "hosts group and tenant group",
+			organization:   []string{"byoh:hosts", "byoh:hosts:tenant-a"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts byoh:hosts:tenant-a]")},
 		},
 		{
-			name:           "old organization only",
+			name:           "tenant group of another tenant",
+			organization:   []string{"byoh:hosts:tenant-b"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant-b]")},
+		},
+		{
+			name:           "hosts group only",
 			organization:   []string{"byoh:hosts"},
 			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts]")},
 		},
@@ -523,18 +528,13 @@ func TestByoAdmissionReconciler_Reconcile_Organization(t *testing.T) {
 		},
 		{
 			name:           "extra organization",
-			organization:   []string{"byoh:hosts", "byoh:hosts:tenant-a", "extra"},
-			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[extra byoh:hosts byoh:hosts:tenant-a]")},
+			organization:   []string{"byoh:hosts:tenant-a", "extra"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[extra byoh:hosts:tenant-a]")},
 		},
 		{
-			name:           "duplicate hosts group",
-			organization:   []string{"byoh:hosts", "byoh:hosts"},
-			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts byoh:hosts]")},
-		},
-		{
-			name:           "tenant group only",
-			organization:   []string{"byoh:hosts:tenant-a"},
-			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant-a]")},
+			name:           "duplicate tenant group",
+			organization:   []string{"byoh:hosts:tenant-a", "byoh:hosts:tenant-a"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant-a byoh:hosts:tenant-a]")},
 		},
 		{
 			name:           "system:masters",
@@ -542,9 +542,9 @@ func TestByoAdmissionReconciler_Reconcile_Organization(t *testing.T) {
 			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[system:masters]")},
 		},
 		{
-			name:           "hosts group and system:masters",
-			organization:   []string{"byoh:hosts", "system:masters"},
-			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts system:masters]")},
+			name:           "tenant group and system:masters",
+			organization:   []string{"byoh:hosts:tenant-a", "system:masters"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[system:masters byoh:hosts:tenant-a]")},
 		},
 	}
 

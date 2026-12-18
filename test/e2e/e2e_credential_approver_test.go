@@ -80,7 +80,7 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 
 		newCSR = func(identityOf identity.HostIdentity, organization []string, expirationSeconds *int32) *certv1.CertificateSigningRequest {
 			csrName := fmt.Sprintf("byoh-csr-%s-%s", identityOf.TenantNamespace, util.RandomString(8))
-			csr, buildErr := builder.CertificateSigningRequest(csrName, identityOf.String(), identity.HostsGroup, credentialCSRKeySize).WithOrganization(organization...).Build()
+			csr, buildErr := builder.CertificateSigningRequest(csrName, identityOf.String(), identity.TenantGroupPrefix+identityOf.TenantNamespace, credentialCSRKeySize).WithOrganization(organization...).Build()
 			Expect(buildErr).NotTo(HaveOccurred())
 			csr.Spec.ExpirationSeconds = expirationSeconds
 			return csr
@@ -185,7 +185,13 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 		// organization, before the token's approved request matters.
 		hostsGroupOnly := own
 		hostsGroupOnly.Suffix = util.RandomString(identity.SuffixLength)
-		hostsGroupOnlyCSR := createCSR(hostsGroupOnly, []string{identity.HostsGroup}, lifetime)
+		hostsGroupOnlyCSR := createCSR(hostsGroupOnly, []string{"byoh:hosts"}, lifetime)
+
+		// The hosts group beside the own tenant group is denied too, so a
+		// certificate holds the tenant group only.
+		bothGroups := own
+		bothGroups.Suffix = util.RandomString(identity.SuffixLength)
+		bothGroupsCSR := createCSR(bothGroups, append([]string{"byoh:hosts"}, ownOrganization...), lifetime)
 
 		// The approver denies a request without a lifetime before it looks at
 		// the BootstrapKubeconfig, so this request does not claim the token.
@@ -200,8 +206,9 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 		Eventually(conditionTypeOf(otherTenantCSR), intervals...).Should(ContainElement(certv1.CertificateDenied))
 		Eventually(conditionTypeOf(noLifetimeCSR), intervals...).Should(ContainElement(certv1.CertificateDenied))
 		Eventually(conditionTypeOf(hostsGroupOnlyCSR), intervals...).Should(ContainElement(certv1.CertificateDenied))
+		Eventually(conditionTypeOf(bothGroupsCSR), intervals...).Should(ContainElement(certv1.CertificateDenied))
 
-		for _, csrName := range []string{otherHostCSR, otherTenantCSR, noLifetimeCSR, hostsGroupOnlyCSR} {
+		for _, csrName := range []string{otherHostCSR, otherTenantCSR, noLifetimeCSR, hostsGroupOnlyCSR, bothGroupsCSR} {
 			csr := getCSR(csrName)
 			Expect(csr.Status.Conditions).To(ContainElement(HaveField("Reason", credentialDeniedReason)))
 		}
@@ -239,9 +246,9 @@ var _ = Describe("When a BootstrapKubeconfig issues a credential [Credential]", 
 			)))
 		})
 
-		It("Should deny a request whose Organizations are not exactly the hosts group and the own tenant group", func() {
-			otherTenantGroup := []string{identity.HostsGroup, identity.TenantGroupPrefix + "other-" + namespace.Name}
-			extraGroup := []string{identity.HostsGroup, identity.TenantGroupPrefix + namespace.Name, "byoh:extra-probe"}
+		It("Should deny a request whose Organizations are not exactly the own tenant group", func() {
+			otherTenantGroup := []string{identity.TenantGroupPrefix + "other-" + namespace.Name}
+			extraGroup := []string{identity.TenantGroupPrefix + namespace.Name, "byoh:extra-probe"}
 			lifetime := ptr.To(maxLifetime)
 
 			otherTenantGroupCSR := createCSR(own, otherTenantGroup, lifetime)
