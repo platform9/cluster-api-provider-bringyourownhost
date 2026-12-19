@@ -18,7 +18,7 @@ import (
 )
 
 func TestNewHostCSR(t *testing.T) {
-	organization := []string{"byoh:hosts", "byoh:hosts:tenant-a"}
+	organization := []string{"byoh:hosts:tenant-a"}
 
 	csr, keyPEM, err := newHostCSR("byoh-csr-tenant-a-x", "byoh:host:tenant-a:host-1.abcde", organization, 31536000)
 	require.NoError(t, err)

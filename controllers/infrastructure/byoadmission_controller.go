@@ -486,7 +486,7 @@ func (r *ByoAdmissionReconciler) validateCSR(ctx context.Context, csr *certv1.Ce
 	// Organizations become groups of the certificate, so the tenant comes from
 	// the BootstrapKubeconfig, not from the request.
 	if !identity.HasOrganization(certificateRequest.Subject.Organization, bkc.Namespace) {
-		return "", fmt.Errorf("organization must be exactly %v in any order, got %v",
+		return "", fmt.Errorf("organization must be exactly %v, got %v",
 			identity.Organization(bkc.Namespace), certificateRequest.Subject.Organization)
 	}
 

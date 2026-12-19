@@ -409,12 +409,12 @@ func TestOrganization(t *testing.T) {
 		{
 			name:            "tenant namespace with dashes",
 			tenantNamespace: "tenant-a",
-			want:            []string{"byoh:hosts", "byoh:hosts:tenant-a"},
+			want:            []string{"byoh:hosts:tenant-a"},
 		},
 		{
 			name:            "short tenant namespace",
 			tenantNamespace: "a",
-			want:            []string{"byoh:hosts", "byoh:hosts:a"},
+			want:            []string{"byoh:hosts:a"},
 		},
 	}
 
@@ -433,18 +433,13 @@ func TestHasOrganization(t *testing.T) {
 		want         bool
 	}{
 		{
-			name:         "both entries",
+			name:         "tenant group",
+			organization: []string{"byoh:hosts:tenant-a"},
+			want:         true,
+		},
+		{
+			name:         "hosts group and tenant group",
 			organization: []string{"byoh:hosts", "byoh:hosts:tenant-a"},
-			want:         true,
-		},
-		{
-			name:         "both entries in reverse order",
-			organization: []string{"byoh:hosts:tenant-a", "byoh:hosts"},
-			want:         true,
-		},
-		{
-			name:         "tenant group of another tenant",
-			organization: []string{"byoh:hosts", "byoh:hosts:tenant-b"},
 			want:         false,
 		},
 		{
@@ -453,8 +448,8 @@ func TestHasOrganization(t *testing.T) {
 			want:         false,
 		},
 		{
-			name:         "tenant group only",
-			organization: []string{"byoh:hosts:tenant-a"},
+			name:         "tenant group of another tenant",
+			organization: []string{"byoh:hosts:tenant-b"},
 			want:         false,
 		},
 		{
@@ -464,12 +459,7 @@ func TestHasOrganization(t *testing.T) {
 		},
 		{
 			name:         "extra entry",
-			organization: []string{"byoh:hosts", "byoh:hosts:tenant-a", "extra"},
-			want:         false,
-		},
-		{
-			name:         "duplicate hosts group",
-			organization: []string{"byoh:hosts", "byoh:hosts"},
+			organization: []string{"byoh:hosts:tenant-a", "extra"},
 			want:         false,
 		},
 		{
@@ -478,8 +468,8 @@ func TestHasOrganization(t *testing.T) {
 			want:         false,
 		},
 		{
-			name:         "system:masters with hosts group",
-			organization: []string{"byoh:hosts", "system:masters"},
+			name:         "system:masters with tenant group",
+			organization: []string{"byoh:hosts:tenant-a", "system:masters"},
 			want:         false,
 		},
 	}

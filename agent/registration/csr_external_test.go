@@ -243,7 +243,7 @@ kovW9X7Ook/tTW0HyX6D6HRciA==
 			Expect(err).ToNot(HaveOccurred())
 			Expect(csr.Subject.CommonName).To(HavePrefix(fmt.Sprintf("byoh:host:%s:%s-", tenantNamespace, normalizedHostName)))
 			Expect(string(stateData)).To(ContainSubstring(csr.Subject.CommonName))
-			Expect(csr.Subject.Organization[0]).To(Equal("byoh:hosts"))
+			Expect(csr.Subject.Organization).To(Equal([]string{"byoh:hosts:" + tenantNamespace}))
 
 			keyInfo, err := os.Stat(filepath.Join(fileDir, registration.PrivateKeyFileName))
 			Expect(err).ShouldNot(HaveOccurred())

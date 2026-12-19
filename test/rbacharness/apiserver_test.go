@@ -415,13 +415,12 @@ func createDeniedHostRBAC(t *testing.T, srv *apiServer, host subject) {
 
 // TestRBAC_HostDeniedRights lists the rights a host must never hold. The
 // identity holds every group of a real certificate, so the rows also cover any
-// cluster-wide binding of byoh:hosts. A change that adds one of these rights
-// to a shipped file or to the Role of a host fails the matching row.
+// cluster-wide binding of the tenant group. A change that adds one of these
+// rights to a shipped file or to the Role of a host fails the matching row.
 func TestRBAC_HostDeniedRights(t *testing.T) {
 	host1 := subject{
 		user: "byoh:host:tenant-a:" + deniedHost,
 		groups: []string{
-			"byoh:hosts",
 			identity.TenantGroupPrefix + tenantA,
 			"system:authenticated",
 		},
@@ -443,6 +442,14 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		attrs authv1.ResourceAttributes
 	}{
 		{name: "create bootstrapkubeconfigs", attrs: resource(tenantA, "create", byohGroup, "bootstrapkubeconfigs", "", "")},
+		{
+			name:  "create certificatesigningrequests",
+			attrs: resource("", "create", csrGroup, "certificatesigningrequests", "", ""),
+		},
+		{
+			name:  "list certificatesigningrequests",
+			attrs: resource("", "list", csrGroup, "certificatesigningrequests", "", ""),
+		},
 		{name: "update bootstrapkubeconfigs status", attrs: resource(tenantA, "update", byohGroup, "bootstrapkubeconfigs", "status", "")},
 		{
 			name:  "update bootstrapkubeconfigs status by name",
@@ -773,7 +780,7 @@ func TestAPIServer_Allowed(t *testing.T) {
 			wantAllow: false,
 		},
 		{
-			name:      "byoh:hosts group alone reads a Secret in tenant-a",
+			name:      "cert host without a Role reads a Secret in tenant-a",
 			subject:   hostSubject,
 			attrs:     getSecret,
 			wantAllow: false,
@@ -793,12 +800,11 @@ func TestAPIServer_Allowed(t *testing.T) {
 }
 
 // tenantGroupSubject returns the identity of a certificate for user with every
-// group the agent requests: byoh:hosts and the group of tenant-a.
+// group the agent requests: the tenant-a group.
 func tenantGroupSubject(user string) subject {
 	return subject{
 		user: user,
 		groups: []string{
-			identity.HostsGroup,
 			identity.TenantGroupPrefix + tenantA,
 			authenticatedGroup,
 		},
