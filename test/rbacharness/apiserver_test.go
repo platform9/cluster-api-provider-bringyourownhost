@@ -99,7 +99,8 @@ func run(m *testing.M) int {
 }
 
 // TestRBAC_HostKeepsAccess lists the access the agent and byohctl need. A
-// later change that tightens the RBAC must keep every row allowed.
+// later change that tightens the RBAC must keep every row allowed. The access
+// comes from the Role the approver creates for the host.
 func TestRBAC_HostKeepsAccess(t *testing.T) {
 	ownHostSelector := &authv1.FieldSelectorAttributes{
 		Requirements: []metav1.FieldSelectorRequirement{
@@ -228,6 +229,24 @@ func TestRBAC_HostKeepsAccess(t *testing.T) {
 
 	for _, source := range sources {
 		srv := servers[source]
+
+		role, binding := controllers.HostScopedRBAC(identity.HostIdentity{
+			TenantNamespace:    tenantA,
+			NormalizedHostName: "h1",
+			Suffix:             "abc12",
+		})
+		err := srv.createRBAC(t.Context(), role, binding)
+		require.NoError(t, err)
+
+		ownGet := &authv1.ResourceAttributes{
+			Verb:      "get",
+			Group:     byohGroup,
+			Resource:  "byohosts",
+			Namespace: tenantA,
+			Name:      ownHost,
+		}
+		requireAllowedEventually(t, srv, hostSubject, ownGet, true, "authorizer did not see the Role of %s", ownHost)
+
 		for _, tc := range testCases {
 			t.Run(fmt.Sprintf("%s/%s", source, tc.name), func(t *testing.T) {
 				got, err := srv.allowed(t.Context(), hostSubject, &tc.attrs)
@@ -395,8 +414,8 @@ func createDeniedHostRBAC(t *testing.T, srv *apiServer, host subject) {
 }
 
 // TestRBAC_HostDeniedRights lists the rights a host must never hold. The
-// identity holds every group of a real certificate, so the rows also cover the
-// cluster-wide bindings of byoh:hosts. A change that adds one of these rights
+// identity holds every group of a real certificate, so the rows also cover any
+// cluster-wide binding of byoh:hosts. A change that adds one of these rights
 // to a shipped file or to the Role of a host fails the matching row.
 func TestRBAC_HostDeniedRights(t *testing.T) {
 	host1 := subject{
@@ -408,13 +427,13 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		},
 	}
 
-	resource := func(verb, group, resource, subresource, name string) authv1.ResourceAttributes {
+	resource := func(namespace, verb, group, resource, subresource, name string) authv1.ResourceAttributes {
 		return authv1.ResourceAttributes{
 			Verb:        verb,
 			Group:       group,
 			Resource:    resource,
 			Subresource: subresource,
-			Namespace:   tenantA,
+			Namespace:   namespace,
 			Name:        name,
 		}
 	}
@@ -423,34 +442,54 @@ func TestRBAC_HostDeniedRights(t *testing.T) {
 		name  string
 		attrs authv1.ResourceAttributes
 	}{
-		{name: "create bootstrapkubeconfigs", attrs: resource("create", byohGroup, "bootstrapkubeconfigs", "", "")},
-		{name: "update bootstrapkubeconfigs status", attrs: resource("update", byohGroup, "bootstrapkubeconfigs", "status", "")},
+		{name: "create bootstrapkubeconfigs", attrs: resource(tenantA, "create", byohGroup, "bootstrapkubeconfigs", "", "")},
+		{name: "update bootstrapkubeconfigs status", attrs: resource(tenantA, "update", byohGroup, "bootstrapkubeconfigs", "status", "")},
 		{
 			name:  "update bootstrapkubeconfigs status by name",
-			attrs: resource("update", byohGroup, "bootstrapkubeconfigs", "status", deniedHost),
+			attrs: resource(tenantA, "update", byohGroup, "bootstrapkubeconfigs", "status", deniedHost),
 		},
-		{name: "create roles", attrs: resource("create", rbacGroup, "roles", "", "")},
-		{name: "create rolebindings", attrs: resource("create", rbacGroup, "rolebindings", "", "")},
-		{name: "update machines", attrs: resource("update", capiGroup, "machines", "", "")},
-		{name: "update machines by name", attrs: resource("update", capiGroup, "machines", "", deniedHost)},
-		{name: "patch machines", attrs: resource("patch", capiGroup, "machines", "", "")},
-		{name: "patch machines by name", attrs: resource("patch", capiGroup, "machines", "", deniedHost)},
-		{name: "update machinedeployments", attrs: resource("update", capiGroup, "machinedeployments", "", "")},
-		{name: "update machinedeployments by name", attrs: resource("update", capiGroup, "machinedeployments", "", deniedHost)},
-		{name: "patch machinedeployments", attrs: resource("patch", capiGroup, "machinedeployments", "", "")},
-		{name: "patch machinedeployments by name", attrs: resource("patch", capiGroup, "machinedeployments", "", deniedHost)},
-		{name: "update machinedeployments scale", attrs: resource("update", capiGroup, "machinedeployments", "scale", "")},
+		{name: "create roles", attrs: resource(tenantA, "create", rbacGroup, "roles", "", "")},
+		{name: "create rolebindings", attrs: resource(tenantA, "create", rbacGroup, "rolebindings", "", "")},
+		{name: "update machines", attrs: resource(tenantA, "update", capiGroup, "machines", "", "")},
+		{name: "update machines by name", attrs: resource(tenantA, "update", capiGroup, "machines", "", deniedHost)},
+		{name: "patch machines", attrs: resource(tenantA, "patch", capiGroup, "machines", "", "")},
+		{name: "patch machines by name", attrs: resource(tenantA, "patch", capiGroup, "machines", "", deniedHost)},
+		{name: "update machinedeployments", attrs: resource(tenantA, "update", capiGroup, "machinedeployments", "", "")},
+		{name: "update machinedeployments by name", attrs: resource(tenantA, "update", capiGroup, "machinedeployments", "", deniedHost)},
+		{name: "patch machinedeployments", attrs: resource(tenantA, "patch", capiGroup, "machinedeployments", "", "")},
+		{name: "patch machinedeployments by name", attrs: resource(tenantA, "patch", capiGroup, "machinedeployments", "", deniedHost)},
+		{name: "update machinedeployments scale", attrs: resource(tenantA, "update", capiGroup, "machinedeployments", "scale", "")},
 		{
 			name:  "update machinedeployments scale by name",
-			attrs: resource("update", capiGroup, "machinedeployments", "scale", deniedHost),
+			attrs: resource(tenantA, "update", capiGroup, "machinedeployments", "scale", deniedHost),
 		},
-		{name: "patch machinedeployments scale", attrs: resource("patch", capiGroup, "machinedeployments", "scale", "")},
+		{name: "patch machinedeployments scale", attrs: resource(tenantA, "patch", capiGroup, "machinedeployments", "scale", "")},
 		{
 			name:  "patch machinedeployments scale by name",
-			attrs: resource("patch", capiGroup, "machinedeployments", "scale", deniedHost),
+			attrs: resource(tenantA, "patch", capiGroup, "machinedeployments", "scale", deniedHost),
 		},
-		{name: "create serviceaccounts token", attrs: resource("create", "", "serviceaccounts", "token", "")},
-		{name: "list secrets", attrs: resource("list", "", "secrets", "", "")},
+		{name: "create serviceaccounts token", attrs: resource(tenantA, "create", "", "serviceaccounts", "token", "")},
+		{name: "list secrets", attrs: resource(tenantA, "list", "", "secrets", "", "")},
+		{
+			name:  "get a Secret its Role does not name",
+			attrs: resource(tenantA, "get", "", "secrets", "", "foo"),
+		},
+		{
+			name:  "get a Secret in kube-system",
+			attrs: resource("kube-system", "get", "", "secrets", "", "foo"),
+		},
+		{
+			name:  "get the ByoHost of another host",
+			attrs: resource(tenantA, "get", byohGroup, "byohosts", "", otherHost),
+		},
+		{
+			name:  "list ByoHosts without a name selector",
+			attrs: resource(tenantA, "list", byohGroup, "byohosts", "", ""),
+		},
+		{
+			name:  "list the ByoHost of another host",
+			attrs: resource(tenantA, "list", byohGroup, "byohosts", "", otherHost),
+		},
 	}
 
 	for _, source := range sources {
@@ -664,6 +703,29 @@ func TestAPIServer_Apply(t *testing.T) {
 	})
 }
 
+func TestAPIServer_CreateRBAC(t *testing.T) {
+	srv := &apiServer{
+		clients: fake.NewSimpleClientset(),
+	}
+	role, binding := controllers.HostScopedRBAC(identity.HostIdentity{
+		TenantNamespace:    tenantA,
+		NormalizedHostName: "h1",
+		Suffix:             "abc12",
+	})
+
+	err := srv.createRBAC(t.Context(), role, binding)
+	require.NoError(t, err)
+
+	changed := role.DeepCopy()
+	changed.Rules = nil
+	err = srv.createRBAC(t.Context(), changed, binding)
+	require.NoError(t, err)
+
+	got, err := srv.clients.RbacV1().Roles(tenantA).Get(t.Context(), role.Name, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, role.Rules, got.Rules)
+}
+
 func TestAPIServer_Allowed(t *testing.T) {
 	createCSR := authv1.ResourceAttributes{
 		Verb:     "create",
@@ -675,9 +737,6 @@ func TestAPIServer_Allowed(t *testing.T) {
 		Resource:  "secrets",
 		Namespace: tenantA,
 	}
-
-	hostWithoutGroup := hostSubject
-	hostWithoutGroup.groups = []string{"system:authenticated"}
 
 	testCases := []struct {
 		name      string
@@ -714,14 +773,8 @@ func TestAPIServer_Allowed(t *testing.T) {
 			wantAllow: false,
 		},
 		{
-			name:      "byoh:hosts group reads a Secret in tenant-a",
+			name:      "byoh:hosts group alone reads a Secret in tenant-a",
 			subject:   hostSubject,
-			attrs:     getSecret,
-			wantAllow: true,
-		},
-		{
-			name:      "host identity without the byoh:hosts group reads a Secret in tenant-a",
-			subject:   hostWithoutGroup,
 			attrs:     getSecret,
 			wantAllow: false,
 		},
@@ -739,13 +792,16 @@ func TestAPIServer_Allowed(t *testing.T) {
 	}
 }
 
-// tenantGroupSubject returns the identity of a certificate that holds only the
-// group of tenant-a and its own user. A real certificate also holds
-// byoh:hosts, which the cluster-wide binding still matches.
+// tenantGroupSubject returns the identity of a certificate for user with every
+// group the agent requests: byoh:hosts and the group of tenant-a.
 func tenantGroupSubject(user string) subject {
 	return subject{
-		user:   user,
-		groups: []string{identity.TenantGroupPrefix + tenantA, authenticatedGroup},
+		user: user,
+		groups: []string{
+			identity.HostsGroup,
+			identity.TenantGroupPrefix + tenantA,
+			authenticatedGroup,
+		},
 	}
 }
 

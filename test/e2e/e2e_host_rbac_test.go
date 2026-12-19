@@ -33,6 +33,9 @@ const (
 	hostRBACManager = "system:serviceaccount:byoh-system:byoh-controller-manager"
 	// byoHostWebhookName is the validating webhook that checks the requests of hosts.
 	byoHostWebhookName = "vbyohost.kb.io"
+	// statusPatchDenied is the part of the RBAC denial message that names the patched subresource.
+	// Webhook denials are also 403 Forbidden, so the status code alone does not show which layer denied.
+	statusPatchDenied = `cannot patch resource "byohosts/status"`
 )
 
 var (
@@ -447,7 +450,8 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 
 		err := heartbeatPatch(firstClients, secondByoHost)
 
-		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf("admission webhook %q denied the request", byoHostWebhookName))))
+		Expect(apierrors.IsForbidden(err)).To(BeTrue(), "expected RBAC to forbid the patch, got %v", err)
+		Expect(err).To(MatchError(ContainSubstring(statusPatchDenied)))
 		got := &infrastructurev1beta1.ByoHost{}
 		err = adminClient.Get(ctx, client.ObjectKeyFromObject(secondByoHost), got)
 		Expect(err).NotTo(HaveOccurred())
@@ -465,7 +469,8 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 
 		err := heartbeatPatch(clients, otherByoHost)
 
-		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf("admission webhook %q denied the request", byoHostWebhookName))))
+		Expect(apierrors.IsForbidden(err)).To(BeTrue(), "expected RBAC to forbid the patch, got %v", err)
+		Expect(err).To(MatchError(ContainSubstring(statusPatchDenied)))
 		got := &infrastructurev1beta1.ByoHost{}
 		err = adminClient.Get(ctx, client.ObjectKeyFromObject(otherByoHost), got)
 		Expect(err).NotTo(HaveOccurred())
