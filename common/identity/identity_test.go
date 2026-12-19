@@ -56,6 +56,16 @@ func TestParse(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:     "host name equal to the tenant namespace",
+			identity: "byoh:host:tenant-a:tenant-a-x7k2p",
+			want: identity.HostIdentity{
+				TenantNamespace:    "tenant-a",
+				NormalizedHostName: "tenant-a",
+				Suffix:             "x7k2p",
+			},
+			wantErr: false,
+		},
+		{
 			name:     "host name with dots",
 			identity: "byoh:host:default:node1.example.com-x7k2p",
 			want: identity.HostIdentity{
@@ -465,6 +475,36 @@ func TestHasOrganization(t *testing.T) {
 		{
 			name:         "duplicate tenant group",
 			organization: []string{"byoh:hosts:tenant-a", "byoh:hosts:tenant-a"},
+			want:         false,
+		},
+		{
+			name:         "byoh:hosts:tenant-a-b group",
+			organization: []string{"byoh:hosts:tenant-a-b"},
+			want:         false,
+		},
+		{
+			name:         "byoh:hosts:tenant group",
+			organization: []string{"byoh:hosts:tenant"},
+			want:         false,
+		},
+		{
+			name:         "byoh:host:tenant-a singular identity prefix",
+			organization: []string{"byoh:host:tenant-a"},
+			want:         false,
+		},
+		{
+			name:         "byoh:hosts:tenant-a:x group",
+			organization: []string{"byoh:hosts:tenant-a:x"},
+			want:         false,
+		},
+		{
+			name:         "byoh:hosts:TENANT-A group",
+			organization: []string{"byoh:hosts:TENANT-A"},
+			want:         false,
+		},
+		{
+			name:         "byoh:hosts: group with an empty tenant namespace",
+			organization: []string{"byoh:hosts:"},
 			want:         false,
 		},
 		{

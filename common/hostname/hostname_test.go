@@ -89,6 +89,10 @@ func TestNormalize(t *testing.T) {
 			input: "   ",
 		},
 		{
+			name:  "colon, which would split the identity",
+			input: "host:name",
+		},
+		{
 			name:  "embedded space",
 			input: "web 01",
 		},
