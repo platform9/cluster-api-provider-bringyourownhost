@@ -404,6 +404,25 @@ func TestByoHostValidator_handleCreateUpdate(t *testing.T) {
 			wantMsg:     worker1User + " cannot update resource worker-10-abcde",
 		},
 		{
+			// Host names are compared whole, so "host1" is not "host11".
+			name:      "host1 certificate creating host11 with the same suffix is denied",
+			operation: admissionv1.Create,
+			userName:  byohHostOneUser,
+			hostName:  "host11-x7k2p",
+			identity:  byohHostOneUser,
+			wantAllow: false,
+			wantMsg:   byohHostOneUser + " cannot create resource host11-x7k2p",
+		},
+		{
+			name:      "worker-10 certificate creating worker-1 with the same suffix is denied",
+			operation: admissionv1.Create,
+			userName:  worker10User,
+			hostName:  "worker-1-abcde",
+			identity:  worker10User,
+			wantAllow: false,
+			wantMsg:   worker10User + " cannot create resource worker-1-abcde",
+		},
+		{
 			name:        "worker-1 certificate updating a host stored under another worker-1 suffix is denied",
 			operation:   admissionv1.Update,
 			userName:    worker1User,

@@ -542,6 +542,36 @@ func TestByoAdmissionReconciler_Reconcile_Organization(t *testing.T) {
 			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[system:masters]")},
 		},
 		{
+			name:           "byoh:hosts:tenant-a-b group",
+			organization:   []string{"byoh:hosts:tenant-a-b"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant-a-b]")},
+		},
+		{
+			name:           "byoh:hosts:tenant group",
+			organization:   []string{"byoh:hosts:tenant"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant]")},
+		},
+		{
+			name:           "byoh:host:tenant-a singular identity prefix",
+			organization:   []string{"byoh:host:tenant-a"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:host:tenant-a]")},
+		},
+		{
+			name:           "byoh:hosts:tenant-a:x group",
+			organization:   []string{"byoh:hosts:tenant-a:x"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:tenant-a:x]")},
+		},
+		{
+			name:           "byoh:hosts:TENANT-A group",
+			organization:   []string{"byoh:hosts:TENANT-A"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:TENANT-A]")},
+		},
+		{
+			name:           "byoh:hosts: group with an empty tenant namespace",
+			organization:   []string{"byoh:hosts:"},
+			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[byoh:hosts:]")},
+		},
+		{
 			name:           "tenant group and system:masters",
 			organization:   []string{"byoh:hosts:tenant-a", "system:masters"},
 			wantConditions: []certv1.CertificateSigningRequestCondition{denied("[system:masters byoh:hosts:tenant-a]")},
