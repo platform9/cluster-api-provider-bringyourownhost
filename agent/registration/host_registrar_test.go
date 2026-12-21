@@ -6,6 +6,7 @@ package registration
 
 import (
 	"net"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -91,14 +92,10 @@ func TestHostRegistrar_Register(t *testing.T) {
 			existing:      newRegistrarByoHost(identityOne),
 		},
 		{
-			name:          "empty spec identity is patched",
+			name:          "empty stored identity is an identity conflict",
 			agentIdentity: identityOne,
 			existing:      newRegistrarByoHost(""),
-		},
-		{
-			name:          "empty agent identity is patched",
-			agentIdentity: "",
-			existing:      newRegistrarByoHost(identityTwo),
+			wantConflict:  true,
 		},
 		{
 			name:          "different identity is an error and is not patched",
@@ -133,7 +130,7 @@ func TestHostRegistrar_Register(t *testing.T) {
 			if tc.wantConflict {
 				require.ErrorIs(t, err, ErrIdentityConflict)
 				assert.Contains(t, err.Error(), identityOne)
-				assert.Contains(t, err.Error(), identityTwo)
+				assert.Contains(t, err.Error(), "created by "+strconv.Quote(tc.existing.Spec.Identity))
 				assert.Contains(t, err.Error(), "decommission")
 				assert.Equal(t, tc.existing.Spec, stored.Spec)
 				assert.Empty(t, stored.Status.HostDetails.Architecture, "a conflicting ByoHost is not patched")

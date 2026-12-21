@@ -337,11 +337,9 @@ func TestLocalNormalizedHostName(t *testing.T) {
 }
 
 func TestResolveByoHostName(t *testing.T) {
-	const normalizedHostName = "example-worker-1"
-
 	hostIdentity := identity.HostIdentity{
 		TenantNamespace:    "example-tenant",
-		NormalizedHostName: normalizedHostName,
+		NormalizedHostName: "example-worker-1",
 		Suffix:             "abc12",
 	}
 
@@ -372,6 +370,8 @@ func TestResolveByoHostName(t *testing.T) {
 		wantIdentity string
 		wantName     string
 		wantErr      bool
+		wantErrIs    error
+		wantParseErr bool
 	}{
 		{
 			name:         "host identity in client certificate",
@@ -389,32 +389,36 @@ func TestResolveByoHostName(t *testing.T) {
 			wantErr:      false,
 		},
 		{
-			name:     "no identity",
-			config:   &rest.Config{},
-			wantName: normalizedHostName,
-			wantErr:  false,
+			name:      "no identity in state file or client certificate",
+			config:    &rest.Config{},
+			wantErr:   true,
+			wantErrIs: registration.ErrNoIdentity,
 		},
 		{
-			name:    "client certificate identity is not a host identity",
-			config:  certConfig(t, "byoh-test"),
-			wantErr: true,
+			name:      "client certificate identity is not a host identity",
+			config:    certConfig(t, "byoh-test"),
+			wantErr:   true,
+			wantErrIs: errNotHostIdentity,
 		},
 		{
-			name:     "state file identity is not a host identity",
-			stateDir: stateDir(t, "byoh-test"),
-			config:   &rest.Config{},
-			wantErr:  true,
+			name:      "state file identity is not a host identity",
+			stateDir:  stateDir(t, "byoh-test"),
+			config:    &rest.Config{},
+			wantErr:   true,
+			wantErrIs: errNotHostIdentity,
 		},
 		{
-			name:     "unparsable host identity in state file",
-			stateDir: stateDir(t, "byoh:host:example-tenant"),
-			config:   &rest.Config{},
-			wantErr:  true,
+			name:         "unparsable host identity in state file",
+			stateDir:     stateDir(t, "byoh:host:example-tenant"),
+			config:       &rest.Config{},
+			wantErr:      true,
+			wantParseErr: true,
 		},
 		{
-			name:    "unparsable host identity in client certificate",
-			config:  certConfig(t, "byoh:host:example-tenant"),
-			wantErr: true,
+			name:         "unparsable host identity in client certificate",
+			config:       certConfig(t, "byoh:host:example-tenant"),
+			wantErr:      true,
+			wantParseErr: true,
 		},
 	}
 
@@ -425,10 +429,16 @@ func TestResolveByoHostName(t *testing.T) {
 				dir = t.TempDir()
 			}
 
-			gotIdentity, gotName, err := resolveByoHostName(dir, tc.config, normalizedHostName)
+			gotIdentity, gotName, err := resolveByoHostName(dir, tc.config)
 
 			if tc.wantErr {
 				require.Error(t, err)
+				if tc.wantParseErr {
+					var parseErr *identity.HostIdentityError
+					assert.ErrorAs(t, err, &parseErr)
+				} else {
+					assert.ErrorIs(t, err, tc.wantErrIs)
+				}
 				assert.Empty(t, gotIdentity)
 				assert.Empty(t, gotName)
 				return
@@ -461,12 +471,6 @@ func TestStartCertificateRotation(t *testing.T) {
 			name:         "rotation flag is not set",
 			flag:         "",
 			hostIdentity: hostIdentity.String(),
-			wantErr:      false,
-		},
-		{
-			name:         "host without an identity",
-			flag:         rotationEnabled,
-			hostIdentity: "",
 			wantErr:      false,
 		},
 		{
