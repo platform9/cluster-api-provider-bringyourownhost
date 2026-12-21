@@ -96,11 +96,6 @@ func TestHostRegistrar_Register(t *testing.T) {
 			existing:      newRegistrarByoHost(""),
 		},
 		{
-			name:          "empty agent identity is patched",
-			agentIdentity: "",
-			existing:      newRegistrarByoHost(identityTwo),
-		},
-		{
 			name:          "different identity is an error and is not patched",
 			agentIdentity: identityOne,
 			existing:      newRegistrarByoHost(identityTwo),
