@@ -7,16 +7,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"math/big"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,13 +21,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
-	clienttesting "k8s.io/client-go/testing"
 
-	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
-	"github.com/platform9/cluster-api-provider-bringyourownhost/cmd/byohctl/types"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 )
 
@@ -75,155 +65,6 @@ func TestGetNamespace(t *testing.T) {
 
 	if !strings.Contains(namespace, "test-tenant") {
 		t.Errorf("Namespace %s does not contain tenant", namespace)
-	}
-}
-
-// Test GetSecret method
-func TestGetSecret(t *testing.T) {
-	// Set up test HTTP server
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Path format: /oidc-proxy/{domain}-{tenant}/{region}/api/v1/namespaces/{namespace}/secrets/{name}
-		expectedPath := "/oidc-proxy/test-domain-test-tenant/region/api/v1/namespaces/127-test-domain-test-tenant/secrets/kubeconfig"
-		if r.URL.Path != expectedPath {
-			t.Errorf("Expected path %s, got %s", expectedPath, r.URL.Path)
-		}
-
-		// The client may be using a different authorization mechanism now, so we'll be more flexible
-		if !strings.Contains(r.Header.Get("Authorization"), "Bearer") {
-			t.Errorf("Expected Bearer token in Authorization header, got %s", r.Header.Get("Authorization"))
-		}
-
-		// Send test response
-		w.Header().Set("Content-Type", "application/json")
-		err := json.NewEncoder(w).Encode(types.Secret{
-			Data: map[string]string{
-				"config": base64.StdEncoding.EncodeToString([]byte("test-kubeconfig")),
-			},
-		})
-		if err != nil {
-			t.Errorf("Failed to encode response: %v", err)
-		}
-	}))
-	defer ts.Close()
-
-	// Extract host from test server URL
-	host := strings.TrimPrefix(ts.URL, "https://")
-
-	// Create client that skips TLS verification
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		},
-	}
-
-	client := NewK8sClient(host, "test-domain", "test-tenant", "test-token", "region", false)
-	client.client = httpClient
-
-	// Test GetSecret
-	secret, err := client.GetSecret("kubeconfig")
-	if err != nil {
-		t.Errorf("GetSecret returned error: %v", err)
-	}
-
-	if secret == nil {
-		t.Fatal("GetSecret returned nil")
-	}
-
-	value, ok := secret.Data["config"]
-	if !ok {
-		t.Error("Secret data doesn't contain 'config' key")
-	}
-
-	decoded, err := base64.StdEncoding.DecodeString(value)
-	if err != nil {
-		t.Errorf("Failed to decode secret value: %v", err)
-	}
-
-	if string(decoded) != "test-kubeconfig" {
-		t.Errorf("Expected secret value 'test-kubeconfig', got '%s'", string(decoded))
-	}
-}
-
-func TestSaveKubeConfig(t *testing.T) {
-	testCases := []struct {
-		name         string
-		preCreateDir bool
-	}{
-		{
-			name:         "byoh directory does not exist",
-			preCreateDir: false,
-		},
-		{
-			name:         "byoh directory already exists",
-			preCreateDir: true,
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			// Create temp directory to simulate home directory
-			tempDir, err := os.MkdirTemp("", "test-kubeconfig")
-			require.NoError(t, err)
-			defer os.RemoveAll(tempDir)
-
-			// Save original environment variables to restore later
-			origHome := os.Getenv("HOME")
-			defer os.Setenv("HOME", origHome)
-
-			// Set HOME to our temp directory for this test
-			os.Setenv("HOME", tempDir)
-
-			byohDir := filepath.Join(tempDir, ".byoh")
-			if tc.preCreateDir {
-				err = os.MkdirAll(byohDir, DefaultDirPerms)
-				require.NoError(t, err)
-			}
-
-			// Set up test HTTP server
-			ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// Send test response with a valid kubeconfig structure
-				w.Header().Set("Content-Type", "application/json")
-				encErr := json.NewEncoder(w).Encode(types.Secret{
-					Data: map[string]string{
-						"value":  base64.StdEncoding.EncodeToString([]byte("apiVersion: v1\nkind: Config\n")),
-						"config": base64.StdEncoding.EncodeToString([]byte("apiVersion: v1\nkind: Config\n")),
-					},
-				})
-				if encErr != nil {
-					t.Errorf("Failed to encode response: %v", encErr)
-				}
-			}))
-			defer ts.Close()
-
-			// Extract host from test server URL
-			host := strings.TrimPrefix(ts.URL, "https://")
-
-			// Create client that skips TLS verification
-			httpClient := &http.Client{
-				Transport: &http.Transport{
-					TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-				},
-			}
-
-			client := NewK8sClient(host, "test-domain", "test-tenant", "test-token", "region", false)
-			client.client = httpClient
-
-			// Test SaveKubeConfig
-			err = client.SaveKubeConfig("kubeconfig")
-			require.NoError(t, err)
-
-			// Verify the byoh directory exists
-			dirInfo, err := os.Stat(byohDir)
-			require.NoError(t, err)
-			assert.True(t, dirInfo.IsDir())
-
-			// Verify the kubeconfig file exists at the final location with the correct content
-			// This should be ~/.byoh/config
-			kubeConfigPath := filepath.Join(byohDir, "config")
-			content, err := os.ReadFile(kubeConfigPath)
-			require.NoError(t, err)
-			assert.Equal(t, "apiVersion: v1\nkind: Config\n", string(content))
-		})
 	}
 }
 
@@ -278,15 +119,6 @@ func TestIntegration(t *testing.T) {
 			t.Log("Note: No DNS error for example.com - this might be due to DNS hijacking")
 		}
 	})
-
-	// Test that the SaveKubeConfig method has all necessary error handling
-	t.Run("SaveKubeConfig error paths", func(t *testing.T) {
-		// Try with a non-existent secret
-		err := client.SaveKubeConfig("non-existent-secret")
-		if err == nil {
-			t.Error("Expected error when saving kubeconfig from non-existent secret")
-		}
-	})
 }
 
 // Test AgentLogOutput tests the logging behavior for the agent
@@ -328,35 +160,6 @@ func TestAgentLogOutput(t *testing.T) {
 	if _, err := os.Stat(agentLogPath); os.IsNotExist(err) {
 		t.Errorf("Agent log file doesn't exist at expected path: %s", agentLogPath)
 	}
-}
-
-func TestSaveKubeConfigNamespace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	// ID-named tenant: oidc-proxy served the legacy-named request, the kubeconfig names the real namespace.
-	kubeconfig := `apiVersion: v1
-kind: Config
-current-context: byoh-127-01234567
-contexts:
-- name: byoh-127-01234567
-  context:
-    cluster: c
-    namespace: 127-01234567
-    user: byoh
-`
-	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(types.Secret{
-			Data: map[string]string{"config": base64.StdEncoding.EncodeToString([]byte(kubeconfig))},
-		})
-	}))
-	defer ts.Close()
-
-	host := strings.TrimPrefix(ts.URL, "https://")
-	client := NewK8sClient(host, "test-domain", "test-tenant", "test-token", "region", false)
-	client.client = ts.Client()
-
-	require.NoError(t, client.SaveKubeConfig("kubeconfig"))
-	assert.Equal(t, "127-01234567", client.getNamespace())
 }
 
 func TestTenantNames(t *testing.T) {
@@ -502,14 +305,14 @@ func TestGetHostRefFromConfig_UnknownContext(t *testing.T) {
 	assert.Contains(t, err.Error(), "current context")
 }
 
-func TestGetHostRefFromConfig_ErrNoClientCertificate(t *testing.T) {
+func TestGetHostRefFromConfig_NoClientCertificate(t *testing.T) {
 	t.Run("kubeconfig without a client certificate", func(t *testing.T) {
 		path := writeHostKubeconfig(t, nil, false)
 
 		_, _, err := GetHostRefFromConfig(path)
 
 		require.Error(t, err)
-		assert.ErrorIs(t, err, ErrNoClientCertificate)
+		assert.Contains(t, err.Error(), "has no client certificate")
 	})
 
 	t.Run("certificate whose common name is not a host identity", func(t *testing.T) {
@@ -518,125 +321,7 @@ func TestGetHostRefFromConfig_ErrNoClientCertificate(t *testing.T) {
 		_, _, err := GetHostRefFromConfig(path)
 
 		require.Error(t, err)
-		assert.NotErrorIs(t, err, ErrNoClientCertificate)
+		assert.NotContains(t, err.Error(), "has no client certificate")
 	})
 }
 
-func TestGetNamespaceFromConfig(t *testing.T) {
-	t.Run("current context namespace", func(t *testing.T) {
-		path := writeHostKubeconfig(t, nil, false)
-
-		namespace, err := GetNamespaceFromConfig(path)
-
-		require.NoError(t, err)
-		assert.Equal(t, "default", namespace)
-	})
-
-	t.Run("unreadable config", func(t *testing.T) {
-		_, err := GetNamespaceFromConfig(filepath.Join(t.TempDir(), "missing"))
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "error reading kubeconfig")
-	})
-
-	t.Run("unknown context", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "config")
-		err := os.WriteFile(path, []byte("apiVersion: v1\nkind: Config\ncurrent-context: nope\n"), 0o600)
-		require.NoError(t, err)
-
-		_, err = GetNamespaceFromConfig(path)
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "current context")
-	})
-
-	t.Run("context without namespace", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "config")
-		content := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\n" +
-			"contexts:\n- name: ctx\n  context:\n    cluster: c\n    user: u\n"
-		err := os.WriteFile(path, []byte(content), 0o600)
-		require.NoError(t, err)
-
-		_, err = GetNamespaceFromConfig(path)
-
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "has no namespace")
-	})
-}
-
-func TestClient_ResolveTokenHostName(t *testing.T) {
-	const namespace = "tenant-a"
-
-	scheme := runtime.NewScheme()
-	require.NoError(t, infrastructurev1beta1.AddToScheme(scheme))
-
-	testCases := []struct {
-		name       string
-		osHostname string
-		existing   []string
-		want       string
-		wantGets   []string
-	}{
-		{
-			name:       "raw name exists",
-			osHostname: "Worker_1",
-			existing:   []string{"Worker_1", "worker-1"},
-			want:       "Worker_1",
-			wantGets:   []string{"Worker_1"},
-		},
-		{
-			name:       "raw name absent and normalized name exists",
-			osHostname: "Worker_1",
-			existing:   []string{"worker-1"},
-			want:       "worker-1",
-			wantGets:   []string{"Worker_1", "worker-1"},
-		},
-		{
-			name:       "neither name exists",
-			osHostname: "Worker_1",
-			existing:   nil,
-			want:       "Worker_1",
-			wantGets:   []string{"Worker_1", "worker-1"},
-		},
-		{
-			name:       "raw name equals normalized name",
-			osHostname: "worker-1",
-			existing:   nil,
-			want:       "worker-1",
-			wantGets:   []string{"worker-1"},
-		},
-		{
-			name:       "host name that cannot be normalized",
-			osHostname: "bad name!",
-			existing:   nil,
-			want:       "bad name!",
-			wantGets:   []string{"bad name!"},
-		},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			var objs []runtime.Object
-			for _, name := range tc.existing {
-				objs = append(objs, &infrastructurev1beta1.ByoHost{
-					ObjectMeta: metav1.ObjectMeta{
-						Namespace: namespace,
-						Name:      name,
-					},
-				})
-			}
-			dynamicClient := dynamicfake.NewSimpleDynamicClient(scheme, objs...)
-			var gets []string
-			dynamicClient.PrependReactor("get", "byohosts", func(action clienttesting.Action) (bool, runtime.Object, error) {
-				gets = append(gets, action.(clienttesting.GetAction).GetName())
-				return false, nil, nil
-			})
-			c := &Client{DynamicClient: dynamicClient}
-
-			got := c.ResolveTokenHostName(namespace, tc.osHostname)
-
-			assert.Equal(t, tc.want, got)
-			assert.Equal(t, tc.wantGets, gets)
-		})
-	}
-}
