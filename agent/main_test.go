@@ -337,11 +337,9 @@ func TestLocalNormalizedHostName(t *testing.T) {
 }
 
 func TestResolveByoHostName(t *testing.T) {
-	const normalizedHostName = "example-worker-1"
-
 	hostIdentity := identity.HostIdentity{
 		TenantNamespace:    "example-tenant",
-		NormalizedHostName: normalizedHostName,
+		NormalizedHostName: "example-worker-1",
 		Suffix:             "abc12",
 	}
 
@@ -372,6 +370,7 @@ func TestResolveByoHostName(t *testing.T) {
 		wantIdentity string
 		wantName     string
 		wantErr      bool
+		wantErrIs    error
 	}{
 		{
 			name:         "host identity in client certificate",
@@ -389,10 +388,10 @@ func TestResolveByoHostName(t *testing.T) {
 			wantErr:      false,
 		},
 		{
-			name:     "no identity",
-			config:   &rest.Config{},
-			wantName: normalizedHostName,
-			wantErr:  false,
+			name:      "no identity in state file or client certificate",
+			config:    &rest.Config{},
+			wantErr:   true,
+			wantErrIs: registration.ErrNoIdentity,
 		},
 		{
 			name:    "client certificate identity is not a host identity",
@@ -425,10 +424,13 @@ func TestResolveByoHostName(t *testing.T) {
 				dir = t.TempDir()
 			}
 
-			gotIdentity, gotName, err := resolveByoHostName(dir, tc.config, normalizedHostName)
+			gotIdentity, gotName, err := resolveByoHostName(dir, tc.config)
 
 			if tc.wantErr {
 				require.Error(t, err)
+				if tc.wantErrIs != nil {
+					assert.ErrorIs(t, err, tc.wantErrIs)
+				}
 				assert.Empty(t, gotIdentity)
 				assert.Empty(t, gotName)
 				return
@@ -461,12 +463,6 @@ func TestStartCertificateRotation(t *testing.T) {
 			name:         "rotation flag is not set",
 			flag:         "",
 			hostIdentity: hostIdentity.String(),
-			wantErr:      false,
-		},
-		{
-			name:         "host without an identity",
-			flag:         rotationEnabled,
-			hostIdentity: "",
 			wantErr:      false,
 		},
 		{

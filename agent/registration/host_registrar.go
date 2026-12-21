@@ -88,7 +88,7 @@ func (hr *HostRegistrar) Register(ctx context.Context, byoHostName, namespace st
 			klog.Errorf("error creating host %s in namespace %s, err=%v", byoHostName, namespace, err)
 			return err
 		}
-	} else if hr.Identity != "" && byoHost.Spec.Identity != "" && byoHost.Spec.Identity != hr.Identity {
+	} else if byoHost.Spec.Identity != hr.Identity {
 		return fmt.Errorf("byohost %s/%s was created by %q and this agent is %q, decommission the host first: %w",
 			namespace, byoHostName, byoHost.Spec.Identity, hr.Identity, ErrIdentityConflict)
 	}

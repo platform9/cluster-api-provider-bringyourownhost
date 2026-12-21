@@ -91,14 +91,10 @@ func TestHostRegistrar_Register(t *testing.T) {
 			existing:      newRegistrarByoHost(identityOne),
 		},
 		{
-			name:          "empty spec identity is patched",
+			name:          "empty stored identity is an identity conflict",
 			agentIdentity: identityOne,
 			existing:      newRegistrarByoHost(""),
-		},
-		{
-			name:          "empty agent identity is patched",
-			agentIdentity: "",
-			existing:      newRegistrarByoHost(identityTwo),
+			wantConflict:  true,
 		},
 		{
 			name:          "different identity is an error and is not patched",
