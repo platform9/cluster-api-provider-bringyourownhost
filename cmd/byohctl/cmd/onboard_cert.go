@@ -29,36 +29,8 @@ const (
 	bootstrapKubeconfigSuffixLen = 5
 )
 
-// certAuth selects the certificate flow instead of the default token flow.
-var certAuth bool
-
-// onboardFlow names the way onboarding gets the host's bootstrap credential.
-type onboardFlow int
-
-const (
-	// flowCertificate creates a BootstrapKubeconfig and reads the credential the controller issues.
-	flowCertificate onboardFlow = iota
-	// flowTokenAuth reads the shared bootstrap Secret. It is the default.
-	flowTokenAuth
-	// flowBootstrapKubeconfig uses a bootstrap kubeconfig file given by path.
-	flowBootstrapKubeconfig
-)
-
-// selectOnboardFlow picks the onboarding flow. The flags are mutually exclusive, and the
-// token flow is the default.
-func selectOnboardFlow(certAuth bool, bootstrapKubeconfigPath string) onboardFlow {
-	switch {
-	case bootstrapKubeconfigPath != "":
-		return flowBootstrapKubeconfig
-	case certAuth:
-		return flowCertificate
-	default:
-		return flowTokenAuth
-	}
-}
-
-// checkCertFlowFlags rejects flags that do not apply to the certificate flow.
-func checkCertFlowFlags(cmd *cobra.Command) error {
+// rejectNamespaceFlag rejects --namespace, because the certificate flow takes the namespace from the login.
+func rejectNamespaceFlag(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("namespace") {
 		return errors.New("--namespace is not accepted here, the namespace comes from the login")
 	}

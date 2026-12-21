@@ -118,14 +118,14 @@ func TestConstructorsHonourInsecure(t *testing.T) {
 	})
 
 	t.Run("NewK8sClient rejects self-signed by default", func(t *testing.T) {
-		_, err := NewK8sClient(fqdn, "domain", "tenant", "token", "region", false).GetSecret("some-secret")
+		_, err := NewK8sClient(fqdn, "domain", "tenant", "token", "region", false).getFromTenant(context.Background(), "secrets/some-secret")
 		if err == nil || !strings.Contains(err.Error(), "certificate") {
 			t.Errorf("expected a certificate error, got %v", err)
 		}
 	})
 
 	t.Run("NewK8sClient accepts self-signed with insecure", func(t *testing.T) {
-		if _, err := NewK8sClient(fqdn, "domain", "tenant", "token", "region", true).GetSecret("some-secret"); err != nil {
+		if _, err := NewK8sClient(fqdn, "domain", "tenant", "token", "region", true).getFromTenant(context.Background(), "secrets/some-secret"); err != nil {
 			t.Fatalf("expected TLS to be tolerated, got %v", err)
 		}
 	})
