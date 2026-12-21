@@ -16,7 +16,7 @@ File System path to keep the downloads (default `/var/lib/byoh/bundles`)
 ```
 --bootstrap-kubeconfig string           
 ```
-Path to a bootstrap token kubeconfig to enable the bootstrap flow.
+Path to a bootstrap kubeconfig. The agent uses it to request its host certificate, then authenticates with that certificate.
 ```
 --label labelFlags       
 ```

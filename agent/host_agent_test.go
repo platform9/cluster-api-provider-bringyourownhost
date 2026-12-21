@@ -78,7 +78,9 @@ var _ = Describe("Agent", func() {
 					Name:      hostName,
 					Namespace: ns.Name,
 				},
-				Spec: infrastructurev1beta1.ByoHostSpec{},
+				Spec: infrastructurev1beta1.ByoHostSpec{
+					Identity: testHostIdentity.String(),
+				},
 			}
 			Expect(k8sClient.Create(ctx, byoHost)).NotTo(HaveOccurred())
 
