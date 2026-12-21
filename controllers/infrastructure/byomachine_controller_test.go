@@ -894,12 +894,12 @@ func TestByoMachineReconciler_GrantHostSecrets(t *testing.T) {
 				BootstrapSecret: &corev1.ObjectReference{
 					Kind:      secretKind,
 					Namespace: hostSecretsNamespace,
-					Name:      "byoh-token",
+					Name:      "tenant-secret",
 				},
 				InstallationSecret: &corev1.ObjectReference{
 					Kind:      secretKind,
 					Namespace: hostSecretsNamespace,
-					Name:      "byoh-token",
+					Name:      "tenant-secret",
 				},
 				UninstallationSecret: &corev1.ObjectReference{
 					Kind:      secretKind,

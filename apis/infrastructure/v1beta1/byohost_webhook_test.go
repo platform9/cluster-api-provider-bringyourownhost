@@ -353,7 +353,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			operation: admissionv1.Update,
 			userName:  hostUser,
 			oldRefs:   existing,
-			newRefs:   withUninstallation(existing, secretRef(statusTenant, "byoh-token")),
+			newRefs:   withUninstallation(existing, secretRef(statusTenant, "tenant-secret")),
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot change spec.uninstallationSecret of resource " + hostName,
 		},
@@ -362,7 +362,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			operation: admissionv1.Update,
 			userName:  hostUser,
 			oldRefs:   existing,
-			newRefs:   withBootstrap(existing, secretRef("", "byoh-token")),
+			newRefs:   withBootstrap(existing, secretRef("", "tenant-secret")),
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot change spec.bootstrapSecret of resource " + hostName,
 		},
@@ -371,7 +371,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			operation: admissionv1.Update,
 			userName:  hostUser,
 			oldRefs:   existing,
-			newRefs:   withInstallation(existing, secretRef("", "byoh-token")),
+			newRefs:   withInstallation(existing, secretRef("", "tenant-secret")),
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot change spec.installationSecret of resource " + hostName,
 		},
@@ -444,7 +444,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			name:      "host creates its ByoHost with uninstallationSecret",
 			operation: admissionv1.Create,
 			userName:  hostUser,
-			newRefs:   secretRefs{uninstallation: secretRef(statusTenant, "byoh-token")},
+			newRefs:   secretRefs{uninstallation: secretRef(statusTenant, "tenant-secret")},
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot set spec.uninstallationSecret on create of resource " + hostName,
 		},
@@ -452,7 +452,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			name:      "host creates its ByoHost with bootstrapSecret",
 			operation: admissionv1.Create,
 			userName:  hostUser,
-			newRefs:   secretRefs{bootstrap: secretRef("", "byoh-token")},
+			newRefs:   secretRefs{bootstrap: secretRef("", "tenant-secret")},
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot set spec.bootstrapSecret on create of resource " + hostName,
 		},
@@ -460,7 +460,7 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			name:      "host creates its ByoHost with installationSecret",
 			operation: admissionv1.Create,
 			userName:  hostUser,
-			newRefs:   secretRefs{installation: secretRef("", "byoh-token")},
+			newRefs:   secretRefs{installation: secretRef("", "tenant-secret")},
 			wantAllow: false,
 			wantMsg:   hostUser + " cannot set spec.installationSecret on create of resource " + hostName,
 		},
@@ -692,8 +692,8 @@ func TestByoHostWebhook_secretReferencesWithHostCertificate(t *testing.T) {
 		return c.Patch(t.Context(), host, client.RawPatch(types.MergePatchType, []byte(patch)))
 	}
 
-	t.Run("host changes uninstallationSecret to byoh-token", func(t *testing.T) {
-		err := hostPatch(hostOneClient, `{"spec":{"uninstallationSecret":{"namespace":"tenant-a","name":"byoh-token"}}}`)
+	t.Run("host changes uninstallationSecret to tenant-secret", func(t *testing.T) {
+		err := hostPatch(hostOneClient, `{"spec":{"uninstallationSecret":{"namespace":"tenant-a","name":"tenant-secret"}}}`)
 
 		require.Error(t, err)
 		assert.True(t, apierrors.IsForbidden(err), "want a forbidden error, got %v", err)
@@ -706,7 +706,7 @@ func TestByoHostWebhook_secretReferencesWithHostCertificate(t *testing.T) {
 				Namespace: statusTenant,
 			},
 			Spec: ByoHostSpec{
-				UninstallationSecret: secretRef(statusTenant, "byoh-token"),
+				UninstallationSecret: secretRef(statusTenant, "tenant-secret"),
 			},
 		})
 

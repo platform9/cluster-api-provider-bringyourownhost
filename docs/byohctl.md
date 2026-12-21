@@ -63,9 +63,7 @@ its ByoHost name, and Kubernetes is not reinstalled.
 The move takes every ByoHost in the namespace, including hosts that aren't part of a cluster yet.
 Those need to be rehomed too.
 
-`rehome` only works for hosts that have their own certificate, which means they were onboarded with
-`--cert-auth` or `--bootstrap-kubeconfig`. Hosts onboarded with the default token flow can't be
-rehomed. Don't move a namespace that has any.
+`rehome` works on every onboarded host, because `onboard` gives each host its own certificate.
 
 ### Before the move
 

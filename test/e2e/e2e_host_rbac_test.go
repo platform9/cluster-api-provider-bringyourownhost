@@ -530,7 +530,7 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 		for _, reference := range secretReferences {
 			target := &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: byoHost.Name}}
 			hostPatch := client.MergeFrom(target.DeepCopy())
-			*reference.field(&target.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "byoh-token"}
+			*reference.field(&target.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "tenant-secret"}
 
 			err = clients.Client.Patch(ctx, target, hostPatch)
 
@@ -582,7 +582,7 @@ var _ = Describe("When the approver creates the RBAC of a host [HostRBAC]", func
 			byoHost := &infrastructurev1beta1.ByoHost{
 				ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name, Name: host.identity.ByoHostName()},
 			}
-			*reference.field(&byoHost.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "byoh-token"}
+			*reference.field(&byoHost.Spec) = &corev1.ObjectReference{Namespace: namespace.Name, Name: "tenant-secret"}
 
 			err := clients.Client.Create(ctx, byoHost)
 

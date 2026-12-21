@@ -169,12 +169,12 @@ func TestSetHostSecretAccess(t *testing.T) {
 
 	t.Run("a host with no Role is skipped and no Role is created", func(t *testing.T) {
 		c, _, _ := hostSecretsFixture(t, "tenant-a")
-		tokenHost := &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Name: "token-host", Namespace: "tenant-a"}}
+		hostWithoutRole := &infrastructurev1beta1.ByoHost{ObjectMeta: metav1.ObjectMeta{Name: "host-without-role", Namespace: "tenant-a"}}
 
-		err := setHostSecretAccess(t.Context(), c, c, tokenHost, names, nil)
+		err := setHostSecretAccess(t.Context(), c, c, hostWithoutRole, names, nil)
 		require.NoError(t, err)
 
-		err = c.Get(t.Context(), client.ObjectKey{Namespace: "tenant-a", Name: "byoh-host-token-host"}, &rbacv1.Role{})
+		err = c.Get(t.Context(), client.ObjectKey{Namespace: "tenant-a", Name: "byoh-host-host-without-role"}, &rbacv1.Role{})
 		assert.True(t, apierrors.IsNotFound(err), "want not found, got %v", err)
 	})
 
