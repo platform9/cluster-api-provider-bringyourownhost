@@ -7,10 +7,6 @@ type TokenResponse struct {
 	IDToken string `json:"id_token"`
 }
 
-type Secret struct {
-	Data map[string]string `json:"data"`
-}
-
 type KubeConfig struct {
 	APIVersion string `yaml:"apiVersion"`
 	Clusters   []struct {

@@ -4,7 +4,6 @@
 package cmd
 
 import (
-	"errors"
 	"fmt"
 	"os"
 
@@ -67,28 +66,13 @@ func runHostOperation(cmd *cobra.Command, operation pkg.HostOperationType, force
 	}
 
 	namespace, byoHostName, err := client.GetHostRefFromConfig(service.KubeconfigFilePath)
-	// A kubeconfig without a client certificate belongs to a token-onboarded host. Its ByoHost
-	// is named after the OS host name, which is looked up below once the client exists.
-	tokenHost := errors.Is(err, client.ErrNoClientCertificate)
-	if err != nil && !tokenHost {
+	if err != nil {
 		failLookup("Failed to get host identity from kubeconfig: " + err.Error())
 	}
 
 	k8sClient, err := client.GetK8sClient(service.KubeconfigFilePath)
 	if err != nil {
 		failLookup("Failed to get Kubernetes client: " + err.Error())
-	}
-
-	if tokenHost {
-		namespace, err = client.GetNamespaceFromConfig(service.KubeconfigFilePath)
-		if err != nil {
-			failLookup("Failed to get namespace from kubeconfig: " + err.Error())
-		}
-		osHostname, hostnameErr := os.Hostname()
-		if hostnameErr != nil {
-			failLookup("Failed to get the OS host name: " + hostnameErr.Error())
-		}
-		byoHostName = k8sClient.ResolveTokenHostName(namespace, osHostname)
 	}
 
 	err = pkg.PerformHostOperation(cmd.Context(), k8sClient, pkg.DefaultHostIO{}, operation, namespace, byoHostName, force)
