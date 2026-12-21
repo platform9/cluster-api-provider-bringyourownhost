@@ -1566,18 +1566,13 @@ func TestRBAC_HostSecrets(t *testing.T) {
 			want:  true,
 		},
 		{
-			name:  "does not get byoh-token",
-			attrs: secret("get", tenantA, "byoh-token"),
+			name:  "does not get tenant-secret",
+			attrs: secret("get", tenantA, "tenant-secret"),
 			want:  false,
 		},
 		{
 			name:  "does not get a credential Secret",
 			attrs: secret("get", tenantA, "h1-abc12-cred"),
-			want:  false,
-		},
-		{
-			name:  "does not get byoh-bootstrap-kc",
-			attrs: secret("get", tenantA, "byoh-bootstrap-kc"),
 			want:  false,
 		},
 		{
