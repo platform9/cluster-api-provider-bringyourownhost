@@ -147,7 +147,7 @@ func setupflags() {
 	flag.StringVar(&downloadpath, "downloadpath", "/var/lib/byoh/bundles", "File System path to keep the downloads")
 	flag.BoolVar(&skipInstallation, "skip-installation", false, "If you want to skip installation of the kubernetes component binaries")
 	flag.BoolVar(&printVersion, "version", false, "Print the version of the agent")
-	flag.StringVar(&bootstrapKubeConfig, "bootstrap-kubeconfig", "", "Provide bootstrap kubeconfig for bootstrap token workflow")
+	flag.StringVar(&bootstrapKubeConfig, "bootstrap-kubeconfig", "", "Path to a bootstrap kubeconfig. The agent uses it to request its host certificate, then authenticates with that certificate")
 	flag.DurationVar(&heartbeatInterval, "heartbeat-interval", DefaultHeartbeatInterval, "How often the agent refreshes its ByoHost heartbeat timestamp")
 	flag.DurationVar(&maxBlockingDuration, "max-blocking-duration", DefaultMaxBlockingDuration, "How long the agent keeps pulsing heartbeats during a single kubeadm install/join call before giving up")
 
@@ -310,16 +310,11 @@ func certRotation(ctx context.Context, logger logr.Logger, hostIdentity identity
 }
 
 // resolveByoHostName returns the identity of this agent and the name of its
-// ByoHost. An agent with neither a state file nor a client certificate
-// authenticates with a token and names its ByoHost after the host, with an
-// empty identity. Any other identity must be a host identity, and the ByoHost
-// name is derived from it. An identity that is not a host identity, in the
-// state file or in the client certificate, is an error.
-func resolveByoHostName(stateDir string, config *rest.Config, normalizedHostName string) (hostIdentity, byoHostName string, err error) {
+// ByoHost, which is derived from the identity. An agent with neither a state
+// file nor a client certificate has no identity, which is an error, as is an
+// identity that is not a host identity.
+func resolveByoHostName(stateDir string, config *rest.Config) (hostIdentity, byoHostName string, err error) {
 	hostIdentity, err = registration.ResolveIdentity(stateDir, config)
-	if errors.Is(err, registration.ErrNoIdentity) {
-		return "", normalizedHostName, nil
-	}
 	if err != nil {
 		return "", "", err
 	}
@@ -337,10 +332,9 @@ func resolveByoHostName(stateDir string, config *rest.Config, normalizedHostName
 
 // startCertificateRotation starts the certificate rotation goroutine.
 // This is behind a feature flag for now. Set CERTIFICATE_ROTATION=true to
-// enable it. A host without an identity has no client certificate to rotate, so
-// nothing is started for it.
+// enable it.
 func startCertificateRotation(ctx context.Context, logger logr.Logger, hostIdentity string, config *rest.Config) error {
-	if os.Getenv("CERTIFICATE_ROTATION") != "true" || hostIdentity == "" {
+	if os.Getenv("CERTIFICATE_ROTATION") != "true" {
 		return nil
 	}
 
@@ -426,7 +420,7 @@ func main() {
 	// Handle restart flow or if the ~/.byoh/config already exists
 	config := getConfig(logger)
 	k8sClient := getClient(logger, config)
-	hostIdentity, byoHostName, err := resolveByoHostName(filepath.Dir(registration.GetBYOHConfigPath()), config, normalizedHostName)
+	hostIdentity, byoHostName, err := resolveByoHostName(filepath.Dir(registration.GetBYOHConfigPath()), config)
 	if err != nil {
 		logger.Error(err, "could not determine the ByoHost name")
 		os.Exit(1)
