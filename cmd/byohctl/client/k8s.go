@@ -6,8 +6,6 @@ package client
 import (
 	"context"
 	"crypto/x509"
-	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -15,15 +13,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	infrastructurev1beta1 "github.com/platform9/cluster-api-provider-bringyourownhost/apis/infrastructure/v1beta1"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/cmd/byohctl/service"
-	"github.com/platform9/cluster-api-provider-bringyourownhost/cmd/byohctl/types"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/cmd/byohctl/utils"
-	"github.com/platform9/cluster-api-provider-bringyourownhost/common/hostname"
 	"github.com/platform9/cluster-api-provider-bringyourownhost/common/identity"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -37,10 +32,6 @@ import (
 const (
 	// DefaultTimeout is the default timeout for HTTP requests
 	DefaultTimeout = 30 * time.Second
-	// DefaultFilePerms is the default file permissions
-	DefaultFilePerms = 0644
-	// DefaultDirPerms is the default directory permissions
-	DefaultDirPerms = 0755
 	// machineRefPollInterval is how long to wait between checks for a
 	// ByoHost's machineRef being cleared.
 	machineRefPollInterval = 5 * time.Second
@@ -50,9 +41,7 @@ const (
 	defaultCredentialReadTimeout  = 60 * time.Second
 )
 
-// ErrNoClientCertificate is returned by GetHostRefFromConfig when the kubeconfig user has no
-// client certificate. Hosts onboarded with a bearer token have such a kubeconfig.
-var ErrNoClientCertificate = errors.New("kubeconfig has no client certificate")
+var errNoClientCertificate = errors.New("kubeconfig has no client certificate")
 
 // K8sClient handles Kubernetes API operations
 type K8sClient struct {
@@ -62,11 +51,8 @@ type K8sClient struct {
 	tenant      string
 	bearerToken string
 	regionName  string
-	// insecure mirrors the --insecure flag. Kept on the client because the kubeconfig
-	// SaveKubeConfig writes has to record it too, not just the requests made here.
-	insecure bool
-	// namespace is the real tenant namespace, read from the saved kubeconfig or by
-	// ResolveTenantNamespace; empty until then.
+	// namespace is the real tenant namespace, read by ResolveTenantNamespace;
+	// empty until then.
 	namespace string
 	// credentialReadInterval and credentialReadTimeout bound the retries of the credential
 	// Secret read in GetCredentialKubeconfig.
@@ -90,7 +76,6 @@ func NewK8sClient(fqdn, domain, tenant, token, regionName string, insecure bool)
 		tenant:      tenant,
 		bearerToken: token,
 		regionName:  regionName,
-		insecure:    insecure,
 
 		credentialReadInterval: defaultCredentialReadInterval,
 		credentialReadTimeout:  defaultCredentialReadTimeout,
@@ -123,7 +108,7 @@ func GetHostRefFromConfig(kubeconfigPath string) (namespace, name string, err er
 		}
 	}
 	if len(certPEM) == 0 {
-		return "", "", fmt.Errorf("%w: %s, user %q", ErrNoClientCertificate, kubeconfigPath, kubeContext.AuthInfo)
+		return "", "", fmt.Errorf("%w: %s, user %q", errNoClientCertificate, kubeconfigPath, kubeContext.AuthInfo)
 	}
 
 	block, _ := pem.Decode(certPEM)
@@ -145,23 +130,6 @@ func GetHostRefFromConfig(kubeconfigPath string) (namespace, name string, err er
 // sanitizeName matches barista's openstack.SanitizeKubernetesName.
 func sanitizeName(s string) string {
 	return strings.ToLower(strings.ReplaceAll(s, "_", "-"))
-}
-
-// GetNamespaceFromConfig returns the namespace of the kubeconfig's current context.
-func GetNamespaceFromConfig(kubeconfigPath string) (string, error) {
-	config, err := clientcmd.LoadFromFile(kubeconfigPath)
-	if err != nil {
-		return "", fmt.Errorf("error reading kubeconfig %s: %w", kubeconfigPath, err)
-	}
-
-	kubeContext, ok := config.Contexts[config.CurrentContext]
-	if !ok {
-		return "", fmt.Errorf("current context %q not found in kubeconfig %s", config.CurrentContext, kubeconfigPath)
-	}
-	if kubeContext.Namespace == "" {
-		return "", fmt.Errorf("current context %q in kubeconfig %s has no namespace", config.CurrentContext, kubeconfigPath)
-	}
-	return kubeContext.Namespace, nil
 }
 
 // legacyNamespace returns the name-based tenant namespace, "<du>-<domain>-<tenant>",
@@ -214,103 +182,6 @@ func (c *K8sClient) getFromTenant(ctx context.Context, resourcePath string) ([]b
 		return nil, utils.LogErrorf("error getting %s (status %d): %s", resourcePath, resp.StatusCode, string(body))
 	}
 	return body, nil
-}
-
-// GetSecret retrieves a secret from the tenant namespace.
-func (c *K8sClient) GetSecret(secretName string) (*types.Secret, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), DefaultTimeout)
-	defer cancel()
-
-	utils.LogInfo("Fetching secret '%s'", secretName)
-
-	body, err := c.getFromTenant(ctx, "secrets/"+secretName)
-	if err != nil {
-		return nil, err
-	}
-
-	var secret types.Secret
-	err = json.Unmarshal(body, &secret)
-	if err != nil {
-		return nil, utils.LogErrorf("error parsing secret: %v", err)
-	}
-
-	utils.LogSuccess("Successfully retrieved secret")
-	return &secret, nil
-}
-
-// SaveKubeConfig saves the kubeconfig from the secret to the user's BYOH directory
-func (c *K8sClient) SaveKubeConfig(secretName string) error {
-	// Step 1: Get secret
-	secret, err := c.GetSecret(secretName)
-	if err != nil {
-		return fmt.Errorf("failed to get secret: %v", err)
-	}
-
-	// Step 2: Get kubeconfig from secret
-	kubeconfigString, ok := secret.Data["config"]
-	if !ok {
-		return fmt.Errorf("kubeconfig not found in secret")
-	}
-
-	// Step 3: Decode kubeconfig
-	kubeconfig, err := base64.StdEncoding.DecodeString(kubeconfigString)
-	if err != nil {
-		return fmt.Errorf("failed to decode kubeconfig: %v", err)
-	}
-
-	// Step 4: Create byohDir if it doesn't exist
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("failed to get home directory: %v", err)
-	}
-
-	byohDir := filepath.Join(homeDir, service.ByohConfigDir)
-
-	// Step 4: Create byohDir if it doesn't exist
-	if err = os.MkdirAll(byohDir, DefaultDirPerms); err != nil {
-		return fmt.Errorf("failed to create byoh directory: %v", err)
-	}
-
-	// Step 5: Record --insecure in the kubeconfig itself, so the host agent -- which has no
-	// TLS flags of its own and reads this file long after byohctl exits -- tolerates the same
-	// certificate byohctl was told to tolerate.
-	if c.insecure {
-		kubeconfig, err = MakeKubeconfigInsecure(kubeconfig)
-		if err != nil {
-			return fmt.Errorf("failed to apply --insecure to kubeconfig: %w", err)
-		}
-	}
-
-	// Step 6: Write kubeconfig to byohDir
-	kubeconfigPath := filepath.Join(byohDir, "config")
-
-	if err = os.WriteFile(kubeconfigPath, kubeconfig, service.DefaultFilePerms); err != nil {
-		return fmt.Errorf("failed to write kubeconfig: %v", err)
-	}
-
-	// oidc-proxy maps the secret request to the real namespace; the kubeconfig names it.
-	switch ns, nsErr := GetNamespaceFromConfig(kubeconfigPath); {
-	case nsErr != nil:
-		utils.LogDebug("Could not read namespace from kubeconfig, keeping %q: %v", c.getNamespace(), nsErr)
-	case ns == "":
-		utils.LogDebug("Kubeconfig context has no namespace, keeping %q", c.getNamespace())
-	default:
-		c.namespace = ns
-	}
-
-	// Success
-	utils.LogSuccess("Successfully wrote kubeconfig to %s", kubeconfigPath)
-	return nil
-}
-
-// DeleteSavedKubeconfig deletes the kubeconfig from the user's BYOH directory
-func (c *K8sClient) DeleteSavedKubeconfig() error {
-	if err := os.RemoveAll(service.ByohDir); err != nil {
-		return fmt.Errorf("failed to delete kubeconfig: %v", err)
-	}
-
-	utils.LogSuccess("Successfully deleted saved kubeconfig from %s", service.KubeconfigFilePath)
-	return nil
 }
 
 // CheckDNSResolution verifies that DNS resolution works for the FQDN
@@ -377,25 +248,6 @@ func (client *Client) GetByoHostObject(namespace, name string) (*infrastructurev
 	}
 
 	return byoHost, nil
-}
-
-// ResolveTokenHostName returns the ByoHost name of a token-onboarded host. Agents of different
-// versions name such a host after either the raw OS host name or its normalized form, so both
-// are looked up, raw first. When neither ByoHost exists the raw name is returned, so callers
-// report the missing host under the name the operator knows.
-func (client *Client) ResolveTokenHostName(namespace, osHostname string) string {
-	if _, err := client.GetByoHostObject(namespace, osHostname); err == nil {
-		return osHostname
-	}
-
-	normalized, err := hostname.Normalize(osHostname)
-	if err != nil || normalized == osHostname {
-		return osHostname
-	}
-	if _, err := client.GetByoHostObject(namespace, normalized); err == nil {
-		return normalized
-	}
-	return osHostname
 }
 
 // DeleteByoHostObject deletes the named ByoHost object in the given namespace.
@@ -545,29 +397,6 @@ func (client *Client) WaitForMachineRefToBeUnset(ctx context.Context, byoHost *i
 		case <-time.After(machineRefPollInterval):
 		}
 	}
-}
-
-// CheckRegionAvailability checks if the region is available for the tenant
-func (c *K8sClient) CheckRegionAvailability(ctx context.Context, regionName string) (found bool, knownRegions []string, err error) {
-	// Create a client from the kubeconfig
-	client, err := GetK8sClient(service.KubeconfigFilePath)
-	if err != nil {
-		return false, nil, fmt.Errorf("error creating Kubernetes client: %v", err)
-	}
-
-	// Get the region configmap from the management cluster from the tenant namespace
-	regionConfigMap, err := client.Clientset.CoreV1().ConfigMaps(c.getNamespace()).Get(ctx, "region-config", metav1.GetOptions{})
-	if err != nil {
-		return false, nil, fmt.Errorf("error getting region configmap: %v", err)
-	}
-
-	// Check if the given region is available for the tenant
-	regionsStr, ok := regionConfigMap.Data["regions"]
-	if !ok {
-		return false, nil, fmt.Errorf("region configmap does not have regions key")
-	}
-	found, knownRegions = matchRegion(regionsStr, regionName)
-	return found, knownRegions, nil
 }
 
 // matchRegion reports whether regionName is one of the newline-separated regions. When it is
