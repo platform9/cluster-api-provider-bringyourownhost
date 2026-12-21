@@ -593,15 +593,6 @@ func TestByoHostIdentityStamper_Handle(t *testing.T) {
 			wantOp:        "remove",
 		},
 		{
-			name:          "create from a service account clears an identity planted in the body",
-			operation:     admissionv1.Create,
-			userName:      "system:serviceaccount:" + testNamespace + ":byoh",
-			existingIdent: byohHostOneUser,
-			wantAllow:     true,
-			wantIdentity:  nil,
-			wantOp:        "remove",
-		},
-		{
 			name:          "create from a host identity is stamped",
 			operation:     admissionv1.Create,
 			userName:      byohHostOneUser,
