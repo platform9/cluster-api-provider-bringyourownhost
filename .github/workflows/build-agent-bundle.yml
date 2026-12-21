@@ -67,6 +67,8 @@ jobs:
         env:
           SKIP_BUILD: "1"
         run: bash .ci/build-agent-bundle.sh
+      - name: Verify agent version matches the bundle tag
+        run: make verify-agent-deb-version
       - name: Upload agent bundle artifact
         uses: actions/upload-artifact@v4
         with:
