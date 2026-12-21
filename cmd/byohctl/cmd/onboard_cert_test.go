@@ -178,81 +178,18 @@ func TestBootstrapKubeconfigName(t *testing.T) {
 	assert.NotEqual(t, first, second)
 }
 
-func TestSelectOnboardFlow(t *testing.T) {
-	testCases := []struct {
-		name                string
-		certAuth            bool
-		bootstrapKubeconfig string
-		want                onboardFlow
-	}{
-		{
-			name: "default is the token flow",
-			want: flowTokenAuth,
-		},
-		{
-			name:     "cert auth flag",
-			certAuth: true,
-			want:     flowCertificate,
-		},
-		{
-			name:                "bootstrap kubeconfig path",
-			bootstrapKubeconfig: "/tmp/bootstrap.yaml",
-			want:                flowBootstrapKubeconfig,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := selectOnboardFlow(tc.certAuth, tc.bootstrapKubeconfig)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
+func TestOnboardCertAuthFlagIsRemoved(t *testing.T) {
+	resetOnboardGlobals()
+	testCmd := createTestCommand()
+	testCmd.SetArgs([]string{"--cert-auth", "-u", "fqdn", "-e", "user", "-c", "token", "-r", "region"})
+	var output bytes.Buffer
+	testCmd.SetOut(&output)
+	testCmd.SetErr(&output)
 
-func TestOnboardCertAuthFlag(t *testing.T) {
-	testCases := []struct {
-		name         string
-		args         []string
-		wantCertAuth bool
-		wantErr      bool
-	}{
-		{
-			name:         "absent",
-			args:         []string{"-u", "fqdn", "-e", "user", "-c", "token", "-r", "region"},
-			wantCertAuth: false,
-			wantErr:      false,
-		},
-		{
-			name:         "present",
-			args:         []string{"--cert-auth", "-u", "fqdn", "-e", "user", "-c", "token", "-r", "region"},
-			wantCertAuth: true,
-			wantErr:      false,
-		},
-		{
-			name:         "with bootstrap kubeconfig",
-			args:         []string{"--cert-auth", "--bootstrap-kubeconfig", "x", "-r", "region"},
-			wantCertAuth: true,
-			wantErr:      true,
-		},
-	}
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			resetOnboardGlobals()
-			testCmd := createTestCommand()
-			testCmd.SetArgs(tc.args)
-			var output bytes.Buffer
-			testCmd.SetOut(&output)
-			testCmd.SetErr(&output)
+	err := testCmd.Execute()
 
-			err := testCmd.Execute()
-			if tc.wantErr {
-				require.Error(t, err)
-				assert.Contains(t, output.String(), "none of the others can be")
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantCertAuth, certAuth)
-		})
-	}
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown flag: --cert-auth")
 }
 
 func TestOnboardRemovedFlagsAreAbsent(t *testing.T) {
