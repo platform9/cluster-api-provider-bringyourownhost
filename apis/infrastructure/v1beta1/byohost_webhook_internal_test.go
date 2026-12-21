@@ -341,14 +341,12 @@ func TestByoHostValidator_handleCreateUpdate(t *testing.T) {
 			wantMsg:   notAnIdentityMsg("byoh:host"),
 		},
 		{
-			// Existing agents authenticate as the byoh ServiceAccount of the
-			// namespace their ByoHost lives in.
-			name:      "byoh service account in the host's namespace is allowed",
+			name:      "byoh service account in the host's namespace is denied",
 			operation: admissionv1.Create,
 			userName:  "system:serviceaccount:" + testNamespace + ":byoh",
 			hostName:  defaultHostName,
-			wantAllow: true,
-			wantMsg:   "",
+			wantAllow: false,
+			wantMsg:   notAnIdentityMsg("system:serviceaccount:" + testNamespace + ":byoh"),
 		},
 		{
 			name:      "byoh service account from another namespace is denied",
@@ -877,14 +875,15 @@ func TestByoHostValidator_Handle_storedIdentity(t *testing.T) {
 			wantMsg:   "",
 		},
 		{
-			name:        "legacy service account updating a host without an identity",
+			name:        "legacy service account cannot update a host without an identity",
 			operation:   admissionv1.Update,
 			userName:    legacyServiceAccount,
 			hostName:    legacyHostName,
 			identity:    "",
 			oldIdentity: "",
-			wantAllow:   true,
-			wantMsg:     "",
+			wantAllow:   false,
+			wantMsg: fmt.Sprintf("%s is not a valid agent username: identity %q is invalid: does not start with %q",
+				legacyServiceAccount, legacyServiceAccount, identity.Prefix),
 		},
 	}
 

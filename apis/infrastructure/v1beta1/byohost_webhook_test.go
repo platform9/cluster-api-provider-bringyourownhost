@@ -431,13 +431,14 @@ func TestByoHostValidator_Handle_secretReferences(t *testing.T) {
 			wantMsg:   "",
 		},
 		{
-			name:      "token ServiceAccount changes the references",
+			name:      "token ServiceAccount cannot change the references",
 			operation: admissionv1.Update,
 			userName:  tokenUser,
 			oldRefs:   existing,
 			newRefs:   withUninstallation(existing, secretRef(statusTenant, "byoh-uninstall-m2")),
-			wantAllow: true,
-			wantMsg:   "",
+			wantAllow: false,
+			wantMsg: fmt.Sprintf("%s is not a valid agent username: identity %q is invalid: does not start with %q",
+				tokenUser, tokenUser, identity.Prefix),
 		},
 		{
 			name:      "host creates its ByoHost with uninstallationSecret",

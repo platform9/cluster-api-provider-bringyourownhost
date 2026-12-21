@@ -12,7 +12,6 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strings"
 
 	v1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -112,13 +111,6 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 		if emailLikeUserRegex.MatchString(userName) {
 			return admission.Allowed("")
 		}
-
-		// TODO: remove once every agent authenticates with a host certificate.
-		// Agents that still use the token-based flow authenticate as the "byoh"
-		// ServiceAccount, which is only trusted in the ByoHost's own namespace.
-		if isByohServiceAccountIn(userName, byoHost.Namespace) {
-			return admission.Allowed("")
-		}
 	}
 
 	// The tenant namespace and host name come from the authenticated identity,
@@ -214,21 +206,6 @@ func secretReferenceChanged(oldRef, newRef *corev1.ObjectReference) bool {
 	}
 
 	return oldRef == nil || *oldRef != *newRef
-}
-
-// isByohServiceAccountIn reports whether userName is the "byoh" ServiceAccount
-// of the given namespace. Segments are compared whole, because a substring
-// match would also accept names such as "byoh-other".
-func isByohServiceAccountIn(userName, namespace string) bool {
-	segments := strings.Split(userName, ":")
-	if len(segments) != 4 { //nolint: mnd
-		return false
-	}
-
-	return segments[0] == "system" &&
-		segments[1] == "serviceaccount" &&
-		segments[2] == namespace &&
-		segments[3] == "byoh"
 }
 
 func (v *ByoHostValidator) handleDelete(ctx context.Context, req *admission.Request) admission.Response {
