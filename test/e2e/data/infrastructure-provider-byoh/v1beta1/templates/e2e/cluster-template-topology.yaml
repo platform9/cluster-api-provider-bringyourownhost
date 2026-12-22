@@ -16,6 +16,9 @@ spec:
       cidrBlocks:
       - 192.168.0.0/16
     serviceDomain: cluster.local
+  controlPlaneEndpoint:
+    host: ${CONTROL_PLANE_ENDPOINT_IP}
+    port: 6443
   topology:
     class: quickstart
     version: ${KUBERNETES_VERSION}
@@ -25,8 +28,6 @@ spec:
     variables:
       - name: bundleLookupBaseRegistry
         value: "quay.io/platform9"
-      - name: controlPlaneIpAddr
-        value: ${CONTROL_PLANE_ENDPOINT_IP}
       - name: kubeVipPodManifest
         value: |
           apiVersion: v1
