@@ -40,11 +40,6 @@ spec:
         openAPIV3Schema:
           type: string
           default: "https://quay.io/platform9"
-    - name: controlPlaneIpAddr
-      required: true
-      schema:
-        openAPIV3Schema:
-          type: string
     - name: kubeVipPodManifest
       required: true
       schema:
@@ -77,21 +72,6 @@ spec:
               path: "/spec/template/spec/bundleLookupBaseRegistry"
               valueFrom:
                 variable: bundleLookupBaseRegistry
-    - name: controlPlaneEndpoint
-      description: "Sets control plane endpoint"
-      definitions:
-        - selector:
-            apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
-            kind: ByoClusterTemplate
-            matchResources:
-              infrastructureCluster: true
-          jsonPatches:
-            - op: add
-              path: "/spec/template/spec/controlPlaneEndpoint"
-              valueFrom:
-                template: |
-                  host: '{{ .controlPlaneIpAddr }}'
-                  port: 6443
     - name: kubeVipEnabled
       definitions:
         - jsonPatches:
