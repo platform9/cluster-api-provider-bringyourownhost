@@ -119,6 +119,7 @@ var _ = Describe("Controllers/ByoclusterController", func() {
 		byoCluster = builder.ByoCluster(defaultNamespace, "byocluster-finalizer").
 			WithOwnerCluster(cluster).
 			Build()
+		byoCluster.Spec.ControlPlaneEndpoint.Host = bcTestEndpointHost
 		Expect(k8sClientUncached.Create(ctx, byoCluster)).Should(Succeed())
 		WaitForObjectsToBePopulatedInCache(ctx, byoCluster)
 
