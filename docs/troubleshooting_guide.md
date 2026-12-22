@@ -115,3 +115,84 @@ Sometimes it may happen that the OS and K8s version combination used is not supp
 During `clusterctl init -i byoh`, sometimes we might face github rate limit error and unable to pull providers.
 ### Solution
 To fix it set environment variable `GITHUB_TOKEN` and fetch its value from github. To create new `GITHUB_TOKEN` refer [this doc](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token).
+
+## ByoCluster stuck in Terminating
+### Problem
+A deleted ByoCluster stays in `Terminating` while a ByoMachine of its Cluster exists, or after the Cluster was force-removed. Check the manager log:
+```
+kubectl logs \
+  -n byoh-system \
+  deployment/byoh-controller-manager \
+  -c manager
+```
+A paused Cluster or ByoCluster also stays in `Terminating`, and the ByoCluster controller logs nothing about it at the default level, so unpause it.
+
+The commands below use example names: namespace `tenant-a`, Cluster `workload`, ByoCluster `workload-infra`, ByoMachine `workload-machine` and ByoHost `host-a`. The ByoHost webhook accepts these changes only from a user in the `system:masters` group or with an email address as the username, so check yours with `kubectl auth whoami`.
+
+### Solution: a ByoMachine still exists
+The log shows `Waiting for ByoMachines to be deleted` and lists the names in `byoMachines`.
+
+**Deleting a ByoMachine always resets its host.** If you deleted only the ByoCluster and the Cluster is healthy, these ByoMachines are its running control plane and workers. Continue only if the Cluster itself is meant to go. The usual way to do that is to delete the Cluster.
+
+Delete each ByoMachine:
+```
+kubectl delete byomachine workload-machine \
+  -n tenant-a \
+  --wait=false
+```
+A ByoMachine whose Machine or Cluster was force-removed does not go away. Release its host and remove its finalizer by hand. If no host matches in step 1, go straight to step 4.
+
+1. Find the host. The label value is `<namespace>.<ByoMachine name>`:
+```
+kubectl get byohosts \
+  -n tenant-a \
+  -l byoh.infrastructure.cluster.x-k8s.io/byomachine-name=tenant-a.workload-machine
+```
+A value longer than 63 characters is truncated and ends in a hash. In that case, list all hosts with `-L byoh.infrastructure.cluster.x-k8s.io/byomachine-name` instead of `-l`.
+
+2. Start the host cleanup. **The host agent resets the host, which wipes its Kubernetes node.**
+```
+kubectl annotate byohost host-a \
+  -n tenant-a \
+  byoh.infrastructure.cluster.x-k8s.io/unregistering=""
+```
+Wait until the `unregistering` annotation is gone, which happens only while the host agent is running:
+```
+kubectl get byohost host-a \
+  -n tenant-a \
+  -o jsonpath='{.metadata.annotations}'
+```
+3. The host cleanup can leave cluster reservation labels behind. List the host's labels:
+```
+kubectl get byohost host-a \
+  -n tenant-a \
+  --show-labels
+```
+Remove each label whose value is still the name of the Cluster:
+```
+kubectl label byohost host-a \
+  -n tenant-a \
+  <label-key>-
+```
+4. Remove the ByoMachine finalizer:
+```
+kubectl patch byomachine workload-machine \
+  -n tenant-a \
+  --type merge \
+  -p '{"metadata":{"finalizers":null}}'
+```
+
+### Solution: the Cluster was force-removed
+The log shows `failed to get Cluster tenant-a/workload`. List the ByoMachines of that Cluster:
+```
+kubectl get byomachines \
+  -n tenant-a \
+  -l cluster.x-k8s.io/cluster-name=workload
+```
+For each one, delete it and run steps 1 to 4 above. When the list is empty, remove the ByoCluster finalizer:
+```
+kubectl patch byocluster workload-infra \
+  -n tenant-a \
+  --type merge \
+  -p '{"metadata":{"finalizers":null}}'
+```
