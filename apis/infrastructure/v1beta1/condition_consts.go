@@ -125,11 +125,30 @@ const (
 	HeartbeatTimeoutReason = "HeartbeatTimeout"
 )
 
+// Reasons for the v1beta2 Ready condition on ByoMachine and ByoCluster.
+const (
+	// ByoMachineReadyReason is used on ByoMachine Ready when BYOHostReady is True without a reason.
+	ByoMachineReadyReason = "Ready"
+
+	// ByoMachineNotReadyReason is used on ByoMachine Ready when BYOHostReady is not True and has no reason.
+	ByoMachineNotReadyReason = "NotReady"
+
+	// ByoMachineReadyNotYetReportedReason is used on ByoMachine Ready while BYOHostReady is not set.
+	ByoMachineReadyNotYetReportedReason = "NotYetReported"
+
+	// ByoClusterProvisionedReason is used on ByoCluster Ready when the cluster infrastructure is provisioned.
+	ByoClusterProvisionedReason = "Provisioned"
+
+	// ByoClusterNotProvisionedReason is used on ByoCluster Ready until the cluster infrastructure is provisioned.
+	ByoClusterNotProvisionedReason = "NotProvisioned"
+)
+
 // Reasons common to all Byo Resources
 const (
-
 	// ClusterOrResourcePausedReason indicates that either
 	// Spec.Paused field on the cluster is set to true
 	// or the resource is marked with Paused annotation
+	//
+	// Deprecated: no longer set; pause is reported through the v1beta2 Paused condition. Kept for API compatibility.
 	ClusterOrResourcePausedReason = "ClusterOrResourcePaused"
 )

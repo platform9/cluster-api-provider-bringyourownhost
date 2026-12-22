@@ -46,6 +46,7 @@ import (
 	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util/annotations"
+	"sigs.k8s.io/cluster-api/util/paused"
 )
 
 const (
@@ -152,9 +153,29 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, nil
 	}
 
-	helper, _ := patch.NewHelper(byoMachine, r.Client)
+	// Create the patch helper before EnsurePausedCondition, which may update the
+	// Paused condition in memory without patching it.
+	helper, err := patch.NewHelper(byoMachine, r.Client)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("init patch helper for ByoMachine %s/%s: %w", byoMachine.Namespace, byoMachine.Name, err)
+	}
+
+	// The requeue result is ignored so an unpause resumes the ByoHost in this reconcile.
+	isPaused, _, err := paused.EnsurePausedCondition(ctx, r.Client, cluster, byoMachine)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("set Paused condition on ByoMachine %s/%s: %w", byoMachine.Namespace, byoMachine.Name, err)
+	}
+
 	defer func() {
-		if err = helper.Patch(ctx, byoMachine); err != nil && reterr == nil {
+		// A paused ByoMachine keeps the Ready it had before it was paused.
+		if !isPaused {
+			setByoMachineReady(byoMachine)
+		}
+		ownedConditions := patch.WithOwnedConditions{Conditions: []string{
+			clusterv1.ReadyCondition,
+			clusterv1.PausedCondition,
+		}}
+		if err = helper.Patch(ctx, byoMachine, ownedConditions); err != nil && reterr == nil {
 			logger.Error(err, "failed to patch byomachine")
 			reterr = err
 		}
@@ -191,14 +212,13 @@ func (r *ByoMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	// Return early if the object or Cluster is paused
-	if annotations.IsPaused(cluster, byoMachine) {
+	if isPaused {
 		logger.Info("byoMachine or linked Cluster is marked as paused. Won't reconcile")
 		if machineScope.ByoHost != nil {
 			if err = r.setPausedConditionForByoHost(ctx, machineScope, true); err != nil {
 				logger.Error(err, "cannot set paused annotation for byohost")
 			}
 		}
-		conditions.MarkFalse(byoMachine, infrav1.BYOHostReady, infrav1.ClusterOrResourcePausedReason, clusterv1.ConditionSeverityInfo, "")
 		return ctrl.Result{}, nil
 	}
 
