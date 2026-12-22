@@ -101,7 +101,7 @@ func (r *ByoClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	// Handle deleted clusters
 	if !byoCluster.DeletionTimestamp.IsZero() {
-		return r.reconcileDelete(ctx, byoCluster)
+		return r.reconcileDelete(ctx, byoCluster, cluster.Name)
 	}
 
 	// Handle non-deleted clusters
@@ -149,17 +149,21 @@ func GetByoMachinesInCluster(
 	return machines, nil
 }
 
-func (r ByoClusterReconciler) reconcileDelete(ctx context.Context, byoCluster *infrav1.ByoCluster) (reconcile.Result, error) {
+func (r ByoClusterReconciler) reconcileDelete(ctx context.Context, byoCluster *infrav1.ByoCluster, clusterName string) (reconcile.Result, error) {
 	logger := log.FromContext(ctx)
 
-	byoMachines, err := GetByoMachinesInCluster(ctx, r.Client, byoCluster.Namespace, byoCluster.Name)
+	byoMachines, err := GetByoMachinesInCluster(ctx, r.Client, byoCluster.Namespace, clusterName)
 	if err != nil {
 		return reconcile.Result{}, errors.Wrapf(err,
-			"unable to list ByoMachines part of ByoCluster %s/%s", byoCluster.Namespace, byoCluster.Name)
+			"unable to list ByoMachines part of Cluster %s/%s", byoCluster.Namespace, clusterName)
 	}
 
 	if len(byoMachines) > 0 {
-		logger.Info("Waiting for ByoMachines to be deleted", "count", len(byoMachines))
+		names := make([]string, len(byoMachines))
+		for i, byoMachine := range byoMachines {
+			names[i] = byoMachine.Name
+		}
+		logger.Info("Waiting for ByoMachines to be deleted", "count", len(byoMachines), "byoMachines", names)
 		return reconcile.Result{RequeueAfter: 10 * time.Second}, nil
 	}
 	// Cluster is deleted so remove the finalizer.
