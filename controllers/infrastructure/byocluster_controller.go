@@ -172,7 +172,7 @@ func (r ByoClusterReconciler) reconcileNormal(ctx context.Context, byoCluster *i
 	// If the ByoCluster doesn't have our finalizer, add it.
 	controllerutil.AddFinalizer(byoCluster, infrav1.ClusterFinalizer)
 
-	if byoCluster.Spec.ControlPlaneEndpoint.Port == 0 {
+	if byoCluster.Spec.ControlPlaneEndpoint.Host != "" && byoCluster.Spec.ControlPlaneEndpoint.Port == 0 {
 		byoCluster.Spec.ControlPlaneEndpoint.Port = DefaultAPIEndpointPort
 	}
 
