@@ -205,6 +205,19 @@ imgpkg: ## Download imgpkg locally if necessary.
 push-agent-bundle: imgpkg ## Push the built agent .deb bundle to the registry via imgpkg. Requires build-host-agent-deb to have already run.
 	$(IMGPKG) push -f build/pf9-byohost/debsrc/ -i $(BYOH_AGENT_BUNDLE_IMAGE):$(TAG)
 
+# Hosts never converge if the agent doesn't report its bundle tag (KAAP-2697, KAAP-2710).
+# chmod: CI artifacts drop the executable bit; after-install restores it on hosts.
+.PHONY: verify-agent-deb-version
+verify-agent-deb-version: ## Check that the agent in the built .deb reports $(GIT_VERSION). Requires build-host-agent-deb to have already run.
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	dpkg-deb -x $(PF9_BYOHOST_DEB_FILE) "$$tmp" && \
+	chmod +x "$$tmp/binary/pf9-byoh-hostagent" && \
+	out=$$("$$tmp/binary/pf9-byoh-hostagent" --version) && echo "$$out" && \
+	case "$$out" in \
+		*'GitVersion:"$(GIT_VERSION)"'*) echo "agent version matches $(GIT_VERSION)" ;; \
+		*) echo "agent version does not match bundle tag $(GIT_VERSION)" >&2; exit 1 ;; \
+	esac
+
 ##@ Helm chart
 
 # HELM_VERSION's release tarball is pinned by SHA256 (checked against the
