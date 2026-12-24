@@ -97,6 +97,7 @@ type BootstrapKubeconfigReconciler struct {
 //+kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs/status,verbs=get;update;patch
 //+kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=bootstrapkubeconfigs/finalizers,verbs=update
 //+kubebuilder:rbac:groups="",resources=secrets,verbs=get;create;update
+//+kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=create;get;update
 //+kubebuilder:rbac:groups="",resources=configmaps,verbs=get
 //+kubebuilder:rbac:groups="",resources=namespaces,verbs=get
 //+kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -146,12 +147,18 @@ func (r *BootstrapKubeconfigReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, err
 	}
 
-	credentialSecret, err := r.credentialSecret(bootstrapKubeconfig, renderedKubeconfig)
+	desiredSecret, err := r.credentialSecret(bootstrapKubeconfig, renderedKubeconfig)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	err = r.ensureCredentialSecret(ctx, bootstrapKubeconfig, credentialSecret)
+	credentialSecret, err := r.ensureCredentialSecret(ctx, bootstrapKubeconfig, desiredSecret)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	// The status names the Secret only after its creator can read it.
+	err = r.ensureCredentialGrant(ctx, bootstrapKubeconfig, credentialSecret)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -252,36 +259,36 @@ func (r *BootstrapKubeconfigReconciler) issueToken(ctx context.Context, bootstra
 // exists is kept only if this object controls it, and is updated when its
 // content differs from desired. A Secret owned by anything else is never used,
 // because its content did not come from this controller.
-func (r *BootstrapKubeconfigReconciler) ensureCredentialSecret(ctx context.Context, bootstrapKubeconfig *infrastructurev1beta1.BootstrapKubeconfig, desired *corev1.Secret) error {
+func (r *BootstrapKubeconfigReconciler) ensureCredentialSecret(ctx context.Context, bootstrapKubeconfig *infrastructurev1beta1.BootstrapKubeconfig, desired *corev1.Secret) (*corev1.Secret, error) {
 	err := r.Create(ctx, desired)
 	if err == nil {
-		return nil
+		return desired, nil
 	}
 	if !apierrors.IsAlreadyExists(err) {
-		return fmt.Errorf("create the credential secret for %q: %w", bootstrapKubeconfig.Name, err)
+		return nil, fmt.Errorf("create the credential secret for %q: %w", bootstrapKubeconfig.Name, err)
 	}
 
 	existing := &corev1.Secret{}
 	err = r.APIReader.Get(ctx, client.ObjectKeyFromObject(desired), existing)
 	if err != nil {
-		return fmt.Errorf("get the existing credential secret for %q: %w", bootstrapKubeconfig.Name, err)
+		return nil, fmt.Errorf("get the existing credential secret for %q: %w", bootstrapKubeconfig.Name, err)
 	}
 
 	if !metav1.IsControlledBy(existing, bootstrapKubeconfig) {
-		return fmt.Errorf("credential secret %q already exists and is not controlled by %q", existing.Name, bootstrapKubeconfig.Name)
+		return nil, fmt.Errorf("credential secret %q already exists and is not controlled by %q", existing.Name, bootstrapKubeconfig.Name)
 	}
 
 	if maps.EqualFunc(existing.Data, desired.Data, bytes.Equal) {
-		return nil
+		return existing, nil
 	}
 
 	existing.Data = desired.Data
 	err = r.Update(ctx, existing)
 	if err != nil {
-		return fmt.Errorf("update the credential secret for %q: %w", bootstrapKubeconfig.Name, err)
+		return nil, fmt.Errorf("update the credential secret for %q: %w", bootstrapKubeconfig.Name, err)
 	}
 
-	return nil
+	return existing, nil
 }
 
 // tokenFromSecret reads the token string and expiry back out of an existing
