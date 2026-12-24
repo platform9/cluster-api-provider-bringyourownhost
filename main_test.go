@@ -317,3 +317,32 @@ func TestParseCertificateLifetimeSeconds(t *testing.T) {
 		})
 	}
 }
+
+func TestParseClusterLabelUsers(t *testing.T) {
+	testCases := []struct {
+		name  string
+		value string
+		want  []string
+	}{
+		{
+			name:  "empty value",
+			value: "",
+			want:  nil,
+		},
+		{
+			name:  "two users with spaces and a blank entry",
+			value: " a , ,b",
+			want:  []string{"a", "b"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() { clusterLabelUsers = nil })
+
+			err := parseClusterLabelUsers(tc.value)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, clusterLabelUsers)
+		})
+	}
+}

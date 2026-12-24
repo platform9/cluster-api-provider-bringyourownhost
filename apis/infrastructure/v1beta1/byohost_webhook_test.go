@@ -894,3 +894,174 @@ func TestSecretReferenceChanged(t *testing.T) {
 		})
 	}
 }
+
+func TestByoHostValidator_Handle_clusterLabelUsers(t *testing.T) {
+	const labelUser = "system:serviceaccount:kaapi:barista-controller-manager"
+	const otherUser = "system:serviceaccount:kaapi:someone-else"
+
+	baseHost := func() *ByoHost {
+		return &ByoHost{
+			TypeMeta: metav1.TypeMeta{
+				Kind:       testByoHostKind,
+				APIVersion: testAPIVersion,
+			},
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      defaultHostName,
+				Namespace: testNamespace,
+				Labels:    map[string]string{"keep": "me"},
+			},
+			Spec: ByoHostSpec{
+				Identity: byohHostOneUser,
+			},
+		}
+	}
+
+	testCases := []struct {
+		name      string
+		operation admissionv1.Operation
+		userName  string
+		mutate    func(h *ByoHost)
+		wantAllow bool
+		wantMsg   string
+	}{
+		{
+			name:      "listed user sets the cluster-name-cp label",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Labels[ClusterLabelCP] = "c1"
+			},
+			wantAllow: true,
+		},
+		{
+			name:      "listed user sets both cluster labels",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Labels[ClusterLabel] = "c1"
+				h.Labels[ClusterLabelCP] = "c1"
+			},
+			wantAllow: true,
+		},
+		{
+			name:      "listed user removes the cluster labels",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				delete(h.Labels, ClusterLabel)
+				delete(h.Labels, ClusterLabelCP)
+			},
+			wantAllow: true,
+		},
+		{
+			name:      "listed user changes another label",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Labels["keep"] = "changed"
+			},
+			wantAllow: false,
+			wantMsg:   labelUser + " can only change labels " + ClusterLabel + " and " + ClusterLabelCP + " of resource " + defaultHostName,
+		},
+		{
+			name:      "listed user adds an annotation",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Annotations = map[string]string{"a": "b"}
+			},
+			wantAllow: false,
+			wantMsg:   labelUser + " can only change labels " + ClusterLabel + " and " + ClusterLabelCP + " of resource " + defaultHostName,
+		},
+		{
+			name:      "listed user changes the spec",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Spec.BootstrapSecret = secretRef(testNamespace, "s")
+			},
+			wantAllow: false,
+			wantMsg:   labelUser + " can only change labels " + ClusterLabel + " and " + ClusterLabelCP + " of resource " + defaultHostName,
+		},
+		{
+			name:      "listed user changes the status",
+			operation: admissionv1.Update,
+			userName:  labelUser,
+			mutate: func(h *ByoHost) {
+				h.Status.MachineRef = &corev1.ObjectReference{Name: "m"}
+			},
+			wantAllow: false,
+			wantMsg:   labelUser + " can only change labels " + ClusterLabel + " and " + ClusterLabelCP + " of resource " + defaultHostName,
+		},
+		{
+			name:      "listed user cannot create a host",
+			operation: admissionv1.Create,
+			userName:  labelUser,
+			mutate:    func(_ *ByoHost) {},
+			wantAllow: false,
+			wantMsg:   labelUser + " cannot create resource " + defaultHostName,
+		},
+		{
+			name:      "unlisted user setting the cluster label is denied",
+			operation: admissionv1.Update,
+			userName:  otherUser,
+			mutate: func(h *ByoHost) {
+				h.Labels[ClusterLabelCP] = "c1"
+			},
+			wantAllow: false,
+			wantMsg:   otherUser + " is not a valid agent username: identity \"" + otherUser + "\" is invalid: does not start with \"byoh:host:\"",
+		},
+		{
+			name:      "agent updating its own host is unchanged",
+			operation: admissionv1.Update,
+			userName:  byohHostOneUser,
+			mutate: func(h *ByoHost) {
+				h.Labels["keep"] = "changed"
+			},
+			wantAllow: true,
+		},
+		{
+			name:      "agent of another host is still denied",
+			operation: admissionv1.Update,
+			userName:  byohHostTwoUser,
+			mutate: func(h *ByoHost) {
+				h.Labels[ClusterLabelCP] = "c1"
+			},
+			wantAllow: false,
+			wantMsg:   byohHostTwoUser + " cannot update resource " + defaultHostName,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := newFakeByoHostValidator(t, nil)
+			v.ClusterLabelUsers = []string{labelUser}
+
+			oldHost := baseHost()
+			oldRaw, err := json.Marshal(oldHost)
+			require.NoError(t, err)
+
+			newHost := baseHost()
+			tc.mutate(newHost)
+			newRaw, err := json.Marshal(newHost)
+			require.NoError(t, err)
+
+			req := admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{
+					Operation: tc.operation,
+					Namespace: testNamespace,
+					UserInfo:  authenticationv1.UserInfo{Username: tc.userName},
+					Object:    runtime.RawExtension{Raw: newRaw},
+				},
+			}
+			if tc.operation == admissionv1.Update {
+				req.OldObject = runtime.RawExtension{Raw: oldRaw}
+			}
+
+			resp := v.Handle(t.Context(), req)
+
+			assert.Equal(t, tc.wantAllow, resp.Allowed)
+			assert.Equal(t, tc.wantMsg, resp.Result.Message)
+		})
+	}
+}

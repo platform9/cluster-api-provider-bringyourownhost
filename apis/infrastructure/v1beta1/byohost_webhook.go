@@ -15,6 +15,7 @@ import (
 
 	v1 "k8s.io/api/admission/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -29,6 +30,10 @@ import (
 type ByoHostValidator struct {
 	Client  client.Client
 	Decoder admission.Decoder
+
+	// ClusterLabelUsers are the usernames that may change the cluster labels
+	// of an existing ByoHost, and nothing else on it.
+	ClusterLabelUsers []string
 }
 
 // The byoh-controller-manager's namespace differs by deployment: "byoh-system" is the OSS
@@ -79,7 +84,11 @@ func (v *ByoHostValidator) Handle(ctx context.Context, req admission.Request) ad
 
 	switch req.Operation {
 	case v1.Create, v1.Update:
-		response = v.handleCreateUpdate(&req)
+		if v.isClusterLabelUser(req.UserInfo.Username) {
+			response = v.handleClusterLabelUser(&req)
+		} else {
+			response = v.handleCreateUpdate(&req)
+		}
 	case v1.Delete:
 		response = v.handleDelete(ctx, &req)
 	default:
@@ -167,6 +176,66 @@ func (v *ByoHostValidator) handleCreateUpdate(req *admission.Request) admission.
 	}
 
 	return admission.Allowed("")
+}
+
+// isClusterLabelUser reports whether userName is a configured cluster label
+// user. A host certificate never is, so its checks cannot be bypassed.
+func (v *ByoHostValidator) isClusterLabelUser(userName string) bool {
+	return !identity.HasPrefix(userName) && slices.Contains(v.ClusterLabelUsers, userName)
+}
+
+// handleClusterLabelUser allows an update that changes only the cluster
+// labels, because the caller reserves and releases hosts through them. Any other
+// request is denied, as the caller is not a host and has no other claim.
+func (v *ByoHostValidator) handleClusterLabelUser(req *admission.Request) admission.Response {
+	byoHost := &ByoHost{}
+	err := v.Decoder.Decode(*req, byoHost)
+	if err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+
+	userName := req.UserInfo.Username
+	if req.Operation != v1.Update {
+		return admission.Denied(fmt.Sprintf("%s cannot create resource %s", userName, byoHost.Name))
+	}
+
+	oldHost := &ByoHost{}
+	err = v.Decoder.DecodeRaw(req.OldObject, oldHost)
+	if err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+
+	if !onlyClusterLabelsChanged(oldHost, byoHost) {
+		return admission.Denied(fmt.Sprintf("%s can only change labels %s and %s of resource %s", userName, ClusterLabel, ClusterLabelCP, byoHost.Name))
+	}
+
+	return admission.Allowed("")
+}
+
+// onlyClusterLabelsChanged reports whether newHost differs from oldHost in
+// nothing but the cluster labels. It compares the fields a client can write.
+func onlyClusterLabelsChanged(oldHost, newHost *ByoHost) bool {
+	oldLabels := withoutClusterLabels(oldHost.Labels)
+	newLabels := withoutClusterLabels(newHost.Labels)
+
+	return equality.Semantic.DeepEqual(oldHost.Spec, newHost.Spec) &&
+		equality.Semantic.DeepEqual(oldHost.Status, newHost.Status) &&
+		equality.Semantic.DeepEqual(oldLabels, newLabels) &&
+		equality.Semantic.DeepEqual(oldHost.Annotations, newHost.Annotations) &&
+		equality.Semantic.DeepEqual(oldHost.Finalizers, newHost.Finalizers) &&
+		equality.Semantic.DeepEqual(oldHost.OwnerReferences, newHost.OwnerReferences)
+}
+
+// withoutClusterLabels returns a copy of labels without the cluster labels.
+func withoutClusterLabels(labels map[string]string) map[string]string {
+	rest := make(map[string]string, len(labels))
+	for key, value := range labels {
+		if key != ClusterLabel && key != ClusterLabelCP {
+			rest[key] = value
+		}
+	}
+
+	return rest
 }
 
 // secretReferenceSet returns the path of the first Secret reference that

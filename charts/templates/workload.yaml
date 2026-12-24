@@ -1821,6 +1821,7 @@ spec:
             - --customer-fqdn-label={{ .Values.customerFQDNLabel | default "" }}
             - --tenant-revoked-annotation={{ .Values.tenantRevokedAnnotation | default "" }}
             - --bootstrap-apiserver-host-template={{ .Values.bootstrapAPIServerHostTemplate | default "byoh.k8s.{customerFqdn}" }}
+            - --cluster-label-users={{ .Values.clusterLabelUsers | default "" }}
           command:
             - /manager
           env:
