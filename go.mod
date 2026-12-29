@@ -14,7 +14,7 @@ require (
 	github.com/moby/moby/api v1.57.1
 	github.com/moby/moby/client v0.6.4
 	github.com/onsi/ginkgo/v2 v2.39.1
-	github.com/onsi/gomega v1.46.0
+	github.com/onsi/gomega v1.47.5
 	github.com/pkg/errors v0.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
